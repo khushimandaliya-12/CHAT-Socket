@@ -9,6 +9,8 @@ var cors = require('cors');
 var indexRouter = require('./routes/index');
 var authRouter = require('./routes/auth.routes');
 var userRouter = require('./routes/user.routes');
+var fileRouter = require('./routes/file.routes');
+var { allowedOrigins } = require('./config/cors');
 require('./config/db');
 
 // JWT_SECRET vagar token banavi ke check kari na shakay, etle server j chalu na karo
@@ -22,7 +24,9 @@ var app = express();
 app.set('views', path.join(__dirname, 'views'));
 app.set('view engine', 'jade');
 
-app.use(cors({ origin: process.env.CLIENT_URL || 'http://localhost:3000' })); // React ne API vaparva allow karo (.env ma CLIENT_URL)
+app.use(cors({ origin: allowedOrigins })); // React ne API vaparva allow karo (.env ma CLIENT_URL)
+// Log ma URL batave, pan "?token=..." chhupavi ne (token log ma na javu joie)
+logger.token('url', (req) => req.originalUrl.replace(/([?&]token=)[^&]+/, '$1***'));
 app.use(logger('dev'));
 app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
@@ -32,6 +36,7 @@ app.use(express.static(path.join(__dirname, 'public')));
 app.use('/', indexRouter);
 app.use('/auth', authRouter);   // register + login (token vagar)
 app.use('/users', userRouter); // aa badha routes ne token joie
+app.use('/uploads', fileRouter); // chat ni file: token + permission check pachhi j male
 
 // catch 404 and forward to error handler
 app.use(function(req, res, next) {

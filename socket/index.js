@@ -1,17 +1,93 @@
 const { Server } = require('socket.io');
 const db = require('../config/db').promise();
 const { verifyToken } = require('../utils/token');
+const fs = require('fs');
+const path = require('path');
+const { UPLOAD_DIR, storedName } = require('../middleware/upload');
+const { allowedOrigins } = require('../config/cors');
 
 // ---------- ONLINE TRACKING ----------
-// { userId: ketla socket (tab) khula che }. Ek user na 2 tab hoy to banne bandh thay tyare j offline.
-// Memory ma rahe che: server restart thay to badha fari connect thay ane list pachhi bani jaay.
-const onlineCount = new Map();
+// Online kon che e server na sacha socket "room" mathi ganiye (user_5 room ma ketla tab khula che).
+// Alag counter nathi rakhta, etle ganatri kyarey khoti na pade.
+//
+// Tab REFRESH thay tyare socket 1-2 second mate tute ane fari jodaay. E vakhte "offline" na batavva
+// thodi raah joiye (OFFLINE_DELAY_MS). Logout par raah nahi, turant offline.
+const OFFLINE_DELAY_MS = Number(process.env.PRESENCE_OFFLINE_DELAY_MS) || 4000;
+const offlineTimers = new Map(); // { userId: timer } - offline jaher karva raah jovay che
 
-// Aa function ne http server aapvano. Express ane socket BANNE ek j server (port 5000) par chalse.
+// Browser e mokleli file ni details check karo:
+//  - file kharekhar uploads folder ma hovi joie (koi bahar no link na muki shake)
+//  - file AA j user e upload kareli hovi joie (naam "<userId>-..." thi sharu thay)
+function checkFile(file, me) {
+  const name = storedName(file?.file_url);
+  if (!name || !name.startsWith(`${me}-`)) return null;
+  const fullPath = path.join(UPLOAD_DIR, name);
+  if (!fs.existsSync(fullPath)) return null;
+  const type = String(file.file_type || '');
+  return {
+    file_url: `/uploads/${name}`,
+    file_name: String(file.file_name || name).slice(0, 255),
+    file_type: /^[\w.+-]+\/[\w.+-]+$/.test(type) ? type.slice(0, 100) : 'application/octet-stream',
+    file_size: fs.statSync(fullPath).size, // size browser par bharoso rakhya vagar, disk mathi
+  };
+}
+
+// Aa function ne http server aapvano. Express ane socket BANNE ek j server (.env na PORT) par chalse.
 function initSocket(server) {
+  // userId na ketla tab (socket) atyare jodayela che
+  const tabCount = (userId) => io.sockets.adapter.rooms.get(`user_${userId}`)?.size || 0;
+
+  // Online users na id: jena tab jodayela che + je haju "raah" ma che (refresh thai rahyo che)
+  const onlineIds = () => {
+    const ids = new Set(offlineTimers.keys());
+    for (const room of io.sockets.adapter.rooms.keys()) {
+      const m = room.match(/^user_(\d+)$/);
+      if (m) ids.add(Number(m[1]));
+    }
+    return [...ids];
+  };
+
+  // ---------- MESSAGE STATUS (✓ / ✓✓ / blue ✓✓) ----------
+  // rows = [{ id, sender_id }]. Dar sender ne potana message nu navu status mokalo.
+  const notifyStatus = (rows, changes) => {
+    const bySender = new Map();
+    for (const r of rows) {
+      if (!bySender.has(r.sender_id)) bySender.set(r.sender_id, []);
+      bySender.get(r.sender_id).push(r.id);
+    }
+    for (const [senderId, ids] of bySender) {
+      io.to(`user_${senderId}`).emit('messages_status', { ids, ...changes });
+    }
+  };
+
+  // User online aavyo: ene aavela pan haju na pahonchela message have "delivered"
+  const deliverPending = async (userId) => {
+    const [rows] = await db.query(
+      'SELECT id, sender_id FROM messages WHERE receiver_id = ? AND delivered_at IS NULL',
+      [userId]
+    );
+    if (!rows.length) return;
+    const deliveredAt = new Date();
+    await db.query('UPDATE messages SET delivered_at = ? WHERE id IN (?)', [deliveredAt, rows.map((r) => r.id)]);
+    notifyStatus(rows, { delivered_at: deliveredAt });
+  };
+
+  // Chhello tab pan gayo: last_seen DB ma save karo ane badha ne kaho ke offline thayo
+  const goOffline = async (userId) => {
+    offlineTimers.delete(userId);
+    if (tabCount(userId) > 0) return; // vachche fari jodaai gayo
+    const lastSeen = new Date();
+    io.emit('presence', { user_id: userId, online: false, last_seen: lastSeen });
+    try {
+      await db.query('UPDATE users SET last_seen = ? WHERE id = ?', [lastSeen, userId]);
+    } catch (err) {
+      console.error('❌ last_seen save error:', err.message);
+    }
+  };
+
   const io = new Server(server, {
     cors: {
-      origin: process.env.CLIENT_URL || 'http://localhost:3000', // React app aa URL par chale che (.env ma CLIENT_URL)
+      origin: allowedOrigins, // React app aa URL o par chale che (.env ma CLIENT_URL)
     },
   });
 
@@ -36,28 +112,51 @@ function initSocket(server) {
     socket.join(`user_${me}`);
     io.emit('users_changed'); // badha ne kaho: user list fari lavo (navo user aavyo hoy shake)
 
-    // Online: aa user no PEHLO tab hoy to badha ne kaho ke e online thayo
-    const count = (onlineCount.get(me) || 0) + 1;
-    onlineCount.set(me, count);
-    if (count === 1) io.emit('presence', { user_id: me, online: true });
+    // Online: refresh pachhi pacho aavyo hoy to "offline" ni raah radd karo.
+    // Pehlo tab hoy to badha ne kaho ke e online thayo.
+    const wasWaiting = offlineTimers.has(me);
+    clearTimeout(offlineTimers.get(me));
+    offlineTimers.delete(me);
+    if (tabCount(me) === 1 && !wasWaiting) io.emit('presence', { user_id: me, online: true });
+
     // Navo aavelo user ne atyare kon kon online che e list aapo
-    socket.emit('online_users', [...onlineCount.keys()]);
+    socket.emit('online_users', onlineIds());
     // React jyare mange tyare pan list aapo: socket.emit('get_online_users', (ids) => ...)
     socket.on('get_online_users', (reply) => {
-      if (typeof reply === 'function') reply([...onlineCount.keys()]);
+      if (typeof reply === 'function') reply(onlineIds());
     });
 
-    // 2) Private message: { receiver_id, text }
+    // Offline hato tyare aavela message have pahonchi gaya (✓ -> ✓✓)
+    deliverPending(me).catch((err) => console.error('❌ Deliver error:', err.message));
+
+    // 2) Private message: { receiver_id, text, file? }
+    //    file = /users/upload no javab { file_url, file_name, file_type, file_size }
     //    sender_id browser thi nahi levano, nahi to koi bija na naam thi message mokli shake.
-    socket.on('private_message', async ({ receiver_id, text } = {}) => {
+    socket.on('private_message', async ({ receiver_id, text, file } = {}) => {
       try {
         const receiverId = Number(receiver_id);
-        if (!Number.isInteger(receiverId) || typeof text !== 'string' || !text.trim()) return;
+        if (!Number.isInteger(receiverId)) return;
+        const cleanText = typeof text === 'string' ? text.trim() : '';
+        const cleanFile = checkFile(file, me);
+        if (!cleanText && !cleanFile) return; // text ke file, ek to joie j
+
+        // Samne valo atyare online hoy to message turant pahonchi jaay (✓✓), nahi to fakt ✓
+        const deliveredAt = tabCount(receiverId) > 0 ? new Date() : null;
 
         // pehla DB ma SAVE karo, jethi refresh pachhi pan message rahe
         const [result] = await db.query(
-          'INSERT INTO messages (sender_id, receiver_id, text) VALUES (?, ?, ?)',
-          [me, receiverId, text.trim()]
+          `INSERT INTO messages (sender_id, receiver_id, text, file_url, file_name, file_type, file_size, delivered_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            me,
+            receiverId,
+            cleanText,
+            cleanFile?.file_url ?? null,
+            cleanFile?.file_name ?? null,
+            cleanFile?.file_type ?? null,
+            cleanFile?.file_size ?? null,
+            deliveredAt,
+          ]
         );
         const [rows] = await db.query('SELECT * FROM messages WHERE id = ?', [result.insertId]);
         const msg = rows[0];
@@ -69,7 +168,29 @@ function initSocket(server) {
       }
     });
 
-    // 3) Typing: { receiver_id, typing: true/false }
+    // 3) Seen: { other_id } - "me e other ni chat kholi ne enaa message joya" (✓✓ blue)
+    //    Fakt other e MANE mokalela message j seen thay, bija na nahi.
+    socket.on('mark_seen', async ({ other_id } = {}) => {
+      try {
+        const otherId = Number(other_id);
+        if (!Number.isInteger(otherId)) return;
+        const [rows] = await db.query(
+          'SELECT id, sender_id FROM messages WHERE sender_id = ? AND receiver_id = ? AND seen_at IS NULL',
+          [otherId, me]
+        );
+        if (!rows.length) return;
+        const seenAt = new Date();
+        await db.query(
+          'UPDATE messages SET seen_at = ?, delivered_at = COALESCE(delivered_at, ?) WHERE id IN (?)',
+          [seenAt, seenAt, rows.map((r) => r.id)]
+        );
+        notifyStatus(rows, { delivered_at: seenAt, seen_at: seenAt });
+      } catch (err) {
+        console.error('❌ Seen error:', err.message);
+      }
+    });
+
+    // 4) Typing: { receiver_id, typing: true/false }
     //    Fakt samne vala na room ma mokalo. "Kon type kare che" token mathi (me), browser thi nahi.
     socket.on('typing', ({ receiver_id, typing } = {}) => {
       const receiverId = Number(receiver_id);
@@ -77,26 +198,17 @@ function initSocket(server) {
       io.to(`user_${receiverId}`).emit('typing', { user_id: me, typing: Boolean(typing) });
     });
 
-    // Jyare user tab bandh kare / internet jaay
-    socket.on('disconnect', async () => {
-      console.log('🔴 User disconnected:', socket.id);
+    // Jyare user tab bandh kare / refresh kare / logout kare / internet jaay
+    socket.on('disconnect', (reason) => {
+      console.log(`🔴 ${socket.user.name} disconnected (${reason}):`, socket.id);
+      if (tabCount(me) > 0) return; // haju bija tab khula che, etle online j
 
-      // Haju bija tab khula hoy to online j rahe
-      const left = (onlineCount.get(me) || 1) - 1;
-      if (left > 0) {
-        onlineCount.set(me, left);
-        return;
-      }
-      onlineCount.delete(me);
+      // "client namespace disconnect" = React e jaate socket.disconnect() karyu (Logout) -> turant offline
+      if (reason === 'client namespace disconnect') return goOffline(me);
 
-      // Chhello tab pan bandh: last_seen DB ma save karo ane badha ne kaho ke offline thayo
-      const lastSeen = new Date();
-      io.emit('presence', { user_id: me, online: false, last_seen: lastSeen });
-      try {
-        await db.query('UPDATE users SET last_seen = ? WHERE id = ?', [lastSeen, me]);
-      } catch (err) {
-        console.error('❌ last_seen save error:', err.message);
-      }
+      // Tab bandh / refresh / net gayu -> thodi raah, fari na jodaay to offline
+      clearTimeout(offlineTimers.get(me));
+      offlineTimers.set(me, setTimeout(() => goOffline(me), OFFLINE_DELAY_MS));
     });
   });
 

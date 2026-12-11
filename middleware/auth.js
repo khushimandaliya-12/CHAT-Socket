@@ -1,11 +1,13 @@
 const { verifyToken } = require('../utils/token');
 
-// Express middleware: header "Authorization: Bearer <token>" vagar aagal javanu nahi
-function requireAuth(req, res, next) {
+// Header "Authorization: Bearer <token>" mathi token kadho
+function tokenFromHeader(req) {
   const header = req.headers.authorization || '';
-  const token = header.startsWith('Bearer ') ? header.slice(7) : null;
-  if (!token) return res.status(401).json({ error: 'Login karo' });
+  return header.startsWith('Bearer ') ? header.slice(7) : null;
+}
 
+function checkToken(token, req, res, next) {
+  if (!token) return res.status(401).json({ error: 'Login karo' });
   try {
     req.user = verifyToken(token); // have controller ma req.user.id vapri shakay
     next();
@@ -14,4 +16,15 @@ function requireAuth(req, res, next) {
   }
 }
 
-module.exports = { requireAuth };
+// Express middleware: header "Authorization: Bearer <token>" vagar aagal javanu nahi
+function requireAuth(req, res, next) {
+  checkToken(tokenFromHeader(req), req, res, next);
+}
+
+// File mate: <img src> / <video src> / download link header nathi mokli shakta,
+// etle "?token=..." pan chale. Fakt file vala route ma j vaparvu.
+function requireAuthOrQuery(req, res, next) {
+  checkToken(tokenFromHeader(req) || req.query.token, req, res, next);
+}
+
+module.exports = { requireAuth, requireAuthOrQuery };

@@ -1,0 +1,42 @@
+const fs = require('fs');
+const path = require('path');
+const db = require('../config/db').promise();
+const { UPLOAD_DIR, storedName } = require('../middleware/upload');
+
+// Aa type browser ma j khule (photo, video, audio, pdf, txt). Baki badhi file download thay.
+const INLINE_TYPES = /^(image|audio|video)\/|^application\/pdf$|^text\/plain$/;
+
+// GET /uploads/:name  -> file aapo, pan FAKT jene adhikar hoy ene:
+//   (a) jene file upload kari (naam "<userId>-..." thi sharu thay), athva
+//   (b) je message ma aa file che eno sender ke receiver
+async function serveFile(req, res) {
+  try {
+    const me = req.user.id;
+    const name = storedName(`/uploads/${req.params.name}`);
+    const fullPath = name && path.join(UPLOAD_DIR, name);
+    if (!name || !fs.existsSync(fullPath)) return res.status(404).json({ error: 'File nathi' });
+
+    const [rows] = await db.query(
+      `SELECT file_name, file_type FROM messages
+       WHERE file_url = ? AND (sender_id = ? OR receiver_id = ?) LIMIT 1`,
+      [`/uploads/${name}`, me, me]
+    );
+    const isUploader = name.startsWith(`${me}-`);
+    if (!rows.length && !isUploader) return res.status(403).json({ error: 'Aa file jova no adhikar nathi' });
+
+    const originalName = rows[0]?.file_name || name;
+    const type = rows[0]?.file_type || '';
+    res.set('X-Content-Type-Options', 'nosniff'); // browser file no type badli ne (jem ke HTML) na chalave
+    res.set('Cache-Control', 'private, max-age=86400'); // ek divas browser ma cache, bija mate nahi
+    if (INLINE_TYPES.test(type)) {
+      res.set('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(originalName)}`);
+    } else {
+      res.attachment(originalName); // download thay, sacha naam sathe
+    }
+    res.sendFile(fullPath);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+}
+
+module.exports = { serveFile };
