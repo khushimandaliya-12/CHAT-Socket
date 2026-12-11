@@ -1,4 +1,5 @@
 const db = require('../config/db').promise(); // .promise() thi async/await vapri shakay
+const { loadMessages } = require('../utils/messages');
 
 // GET /users  -> mara sivay badha users (password_hash kyarey bahar na mokalvo), dar user sathe:
 //   last_seen     = chhelle kyare online hato
@@ -13,6 +14,7 @@ async function listUsers(req, res) {
               m.id AS m_id, m.sender_id AS m_sender_id, m.text AS m_text,
               m.file_name AS m_file_name, m.file_type AS m_file_type,
               m.delivered_at AS m_delivered_at, m.seen_at AS m_seen_at, m.created_at AS m_created_at,
+              m.deleted_at AS m_deleted_at,
               (SELECT COUNT(*) FROM messages
                 WHERE sender_id = u.id AND receiver_id = ? AND seen_at IS NULL) AS unread_count
        FROM users u
@@ -41,6 +43,7 @@ async function listUsers(req, res) {
               file_type: r.m_file_type,
               delivered_at: r.m_delivered_at,
               seen_at: r.m_seen_at,
+              deleted_at: r.m_deleted_at,
               created_at: r.m_created_at,
             }
           : null,
@@ -58,12 +61,11 @@ async function getMessages(req, res) {
     const me = req.user.id;
     const other = req.params.other;
     // ? = placeholder. Kyarey value string ma direct na jodo (SQL injection thi bachva)
-    const [rows] = await db.query(
-      `SELECT id, sender_id, receiver_id, text, file_url, file_name, file_type, file_size,
-              delivered_at, seen_at, created_at FROM messages
-       WHERE (sender_id = ? AND receiver_id = ?) OR (sender_id = ? AND receiver_id = ?)
-       ORDER BY created_at, id`,
-      [me, other, other, me]
+    // reply, reactions, edit/delete ni vigat sathe; "mara mate delete" vala nahi
+    const rows = await loadMessages(
+      '(m.sender_id = ? AND m.receiver_id = ?) OR (m.sender_id = ? AND m.receiver_id = ?)',
+      [me, other, other, me],
+      me
     );
     res.json(rows);
   } catch (err) {

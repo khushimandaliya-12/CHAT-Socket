@@ -10,6 +10,7 @@ var indexRouter = require('./routes/index');
 var authRouter = require('./routes/auth.routes');
 var userRouter = require('./routes/user.routes');
 var fileRouter = require('./routes/file.routes');
+var groupRouter = require('./routes/group.routes');
 var { allowedOrigins } = require('./config/cors');
 require('./config/db');
 
@@ -37,6 +38,7 @@ app.use('/', indexRouter);
 app.use('/auth', authRouter);   // register + login (token vagar)
 app.use('/users', userRouter); // aa badha routes ne token joie
 app.use('/uploads', fileRouter); // chat ni file: token + permission check pachhi j male
+app.use('/groups', groupRouter); // group chat (login jaruri)
 
 // catch 404 and forward to error handler
 app.use(function(req, res, next) {

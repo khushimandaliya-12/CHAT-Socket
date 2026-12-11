@@ -1,0 +1,108 @@
+const db = require('../config/db').promise();
+
+// Message ne browser ma mokalva layak banavo. Badhe (history, navo message, edit...) aa j vaparvanu,
+// jethi dar jagya e message no "aakar" ek sarkho rahe:
+//   sender_name, reply_to { id, sender_id, sender_name, text, file_name, file_type, deleted },
+//   reactions [{ user_id, emoji }], forwarded (true/false)
+// "Badha mate delete" thayelo hoy to text/file/reactions kadhi nakho.
+
+const BASE_SELECT = `
+  SELECT m.id, m.sender_id, u.name AS sender_name, m.receiver_id, m.group_id, m.text,
+         m.file_url, m.file_name, m.file_type, m.file_size, m.forwarded,
+         m.delivered_at, m.seen_at, m.edited_at, m.deleted_at, m.created_at,
+         r.id AS r_id, r.sender_id AS r_sender_id, ru.name AS r_sender_name, r.text AS r_text,
+         r.file_name AS r_file_name, r.file_type AS r_file_type, r.deleted_at AS r_deleted_at
+  FROM messages m
+  JOIN users u ON u.id = m.sender_id
+  LEFT JOIN messages r ON r.id = m.reply_to_id
+  LEFT JOIN users ru ON ru.id = r.sender_id`;
+
+function shape(row, reactions) {
+  const deleted = Boolean(row.deleted_at);
+  return {
+    id: row.id,
+    sender_id: row.sender_id,
+    sender_name: row.sender_name,
+    receiver_id: row.receiver_id,
+    group_id: row.group_id,
+    text: deleted ? '' : row.text,
+    file_url: deleted ? null : row.file_url,
+    file_name: deleted ? null : row.file_name,
+    file_type: deleted ? null : row.file_type,
+    file_size: deleted ? null : row.file_size,
+    forwarded: Boolean(row.forwarded),
+    delivered_at: row.delivered_at,
+    seen_at: row.seen_at,
+    edited_at: row.edited_at,
+    deleted_at: row.deleted_at,
+    created_at: row.created_at,
+    reply_to:
+      row.r_id && !deleted
+        ? {
+            id: row.r_id,
+            sender_id: row.r_sender_id,
+            sender_name: row.r_sender_name,
+            text: row.r_deleted_at ? '' : row.r_text,
+            file_name: row.r_deleted_at ? null : row.r_file_name,
+            file_type: row.r_deleted_at ? null : row.r_file_type,
+            deleted: Boolean(row.r_deleted_at),
+          }
+        : null,
+    reactions: deleted ? [] : reactions,
+  };
+}
+
+// Message ids na reactions: { messageId: [{ user_id, emoji }] }
+async function reactionsFor(ids) {
+  if (!ids.length) return {};
+  const [rows] = await db.query(
+    'SELECT message_id, user_id, emoji FROM message_reactions WHERE message_id IN (?) ORDER BY created_at, id',
+    [ids]
+  );
+  const map = {};
+  for (const r of rows) (map[r.message_id] ||= []).push({ user_id: r.user_id, emoji: r.emoji });
+  return map;
+}
+
+// where = "m.group_id = ?" jevu, me = je user mate (eno "mara mate delete" vala na aave)
+async function loadMessages(where, params, me) {
+  const [rows] = await db.query(
+    `${BASE_SELECT}
+     WHERE (${where})
+       AND m.id NOT IN (SELECT message_id FROM message_hidden WHERE user_id = ?)
+     ORDER BY m.created_at, m.id`,
+    [...params, me]
+  );
+  const reactions = await reactionsFor(rows.map((r) => r.id));
+  return rows.map((r) => shape(r, reactions[r.id] || []));
+}
+
+// Ek message (badha mate same, etle hidden check nathi)
+async function loadMessage(id) {
+  const [rows] = await db.query(`${BASE_SELECT} WHERE m.id = ?`, [id]);
+  if (!rows.length) return null;
+  const reactions = await reactionsFor([id]);
+  return shape(rows[0], reactions[id] || []);
+}
+
+// Aa user aa message jovano adhikar dharave che? (private: sender/receiver, group: member)
+async function canAccess(message, userId) {
+  if (!message) return false;
+  if (message.group_id) {
+    const [rows] = await db.query('SELECT 1 FROM group_members WHERE group_id = ? AND user_id = ?', [
+      message.group_id,
+      userId,
+    ]);
+    return rows.length > 0;
+  }
+  return message.sender_id === userId || message.receiver_id === userId;
+}
+
+// Aa message jemne dekhay e badha na socket room (group room, athva banne user na room)
+function roomsOf(message) {
+  return message.group_id
+    ? [`group_${message.group_id}`]
+    : [`user_${message.sender_id}`, `user_${message.receiver_id}`];
+}
+
+module.exports = { loadMessages, loadMessage, canAccess, roomsOf };

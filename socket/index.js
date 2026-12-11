@@ -5,6 +5,9 @@ const fs = require('fs');
 const path = require('path');
 const { UPLOAD_DIR, storedName } = require('../middleware/upload');
 const { allowedOrigins } = require('../config/cors');
+const registerGroupHandlers = require('./groupHandlers');
+const { registerMessageActions, cleanReplyId } = require('./messageActions');
+const { loadMessage } = require('../utils/messages');
 
 // ---------- ONLINE TRACKING ----------
 // Online kon che e server na sacha socket "room" mathi ganiye (user_5 room ma ketla tab khula che).
@@ -129,27 +132,29 @@ function initSocket(server) {
     // Offline hato tyare aavela message have pahonchi gaya (✓ -> ✓✓)
     deliverPending(me).catch((err) => console.error('❌ Deliver error:', err.message));
 
-    // 2) Private message: { receiver_id, text, file? }
+    // 2) Private message: { receiver_id, text, file?, reply_to_id? }
     //    file = /users/upload no javab { file_url, file_name, file_type, file_size }
     //    sender_id browser thi nahi levano, nahi to koi bija na naam thi message mokli shake.
-    socket.on('private_message', async ({ receiver_id, text, file } = {}) => {
+    socket.on('private_message', async ({ receiver_id, text, file, reply_to_id } = {}) => {
       try {
         const receiverId = Number(receiver_id);
         if (!Number.isInteger(receiverId)) return;
         const cleanText = typeof text === 'string' ? text.trim() : '';
         const cleanFile = checkFile(file, me);
         if (!cleanText && !cleanFile) return; // text ke file, ek to joie j
+        const replyToId = await cleanReplyId(reply_to_id, { me, otherId: receiverId });
 
         // Samne valo atyare online hoy to message turant pahonchi jaay (✓✓), nahi to fakt ✓
         const deliveredAt = tabCount(receiverId) > 0 ? new Date() : null;
 
         // pehla DB ma SAVE karo, jethi refresh pachhi pan message rahe
         const [result] = await db.query(
-          `INSERT INTO messages (sender_id, receiver_id, text, file_url, file_name, file_type, file_size, delivered_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO messages (sender_id, receiver_id, reply_to_id, text, file_url, file_name, file_type, file_size, delivered_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             me,
             receiverId,
+            replyToId,
             cleanText,
             cleanFile?.file_url ?? null,
             cleanFile?.file_name ?? null,
@@ -158,8 +163,7 @@ function initSocket(server) {
             deliveredAt,
           ]
         );
-        const [rows] = await db.query('SELECT * FROM messages WHERE id = ?', [result.insertId]);
-        const msg = rows[0];
+        const msg = await loadMessage(result.insertId); // reply/reactions sathe, badhe ek sarkho aakar
 
         // pachhi FAKT sender ane receiver na room ma mokalo (badha ne nahi!)
         io.to(`user_${receiverId}`).to(`user_${me}`).emit('receive_message', msg);
@@ -197,6 +201,12 @@ function initSocket(server) {
       if (!Number.isInteger(receiverId)) return;
       io.to(`user_${receiverId}`).emit('typing', { user_id: me, typing: Boolean(typing) });
     });
+
+    // 5) Group chat na event (group_message, mark_group_read, group_typing)
+    registerGroupHandlers({ io, socket, me, checkFile });
+
+    // 6) Message par kaam: react, edit, delete, forward
+    registerMessageActions({ io, socket, me, tabCount });
 
     // Jyare user tab bandh kare / refresh kare / logout kare / internet jaay
     socket.on('disconnect', (reason) => {

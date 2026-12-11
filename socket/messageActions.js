@@ -1,0 +1,199 @@
+const fs = require('fs');
+const path = require('path');
+const db = require('../config/db').promise();
+const { loadMessage, canAccess, roomsOf } = require('../utils/messages');
+const { UPLOAD_DIR, storedName } = require('../middleware/upload');
+
+// Potano message ketla minute sudhi edit thay (.env ma MESSAGE_EDIT_MINUTES). 0 = hammesha edit thay.
+const EDIT_MINUTES = Math.max(Number(process.env.MESSAGE_EDIT_MINUTES ?? 0) || 0, 0);
+const MAX_FORWARD_TARGETS = 10;
+
+// Reply kareli message aa j chat no hovo joie (biji chat no message quote na thay)
+function isSameChat(target, { groupId, me, otherId }) {
+  if (!target) return false;
+  if (groupId) return target.group_id === groupId;
+  if (target.group_id) return false;
+  return (
+    (target.sender_id === me && target.receiver_id === otherId) ||
+    (target.sender_id === otherId && target.receiver_id === me)
+  );
+}
+
+// reply_to_id browser thi aave: sacho ane aa j chat no hoy to j rakho, nahi to null
+async function cleanReplyId(replyToId, chat) {
+  const id = Number(replyToId);
+  if (!Number.isInteger(id) || id <= 0) return null;
+  return isSameChat(await loadMessage(id), chat) ? id : null;
+}
+
+// Message par thata kaam: react, edit, delete, forward.
+// Badhe pehla check: aa user aa message jovano adhikar dharave che? (canAccess)
+function registerMessageActions({ io, socket, me, tabCount }) {
+  // Message badlayo -> aa message jemne dekhay e badha ne fakt badlayela field mokalo
+  const broadcastUpdate = (message, changes) => io.to(roomsOf(message)).emit('message_updated', { id: message.id, ...changes });
+
+  const load = async (messageId) => {
+    const id = Number(messageId);
+    if (!Number.isInteger(id)) return null;
+    const message = await loadMessage(id);
+    return (await canAccess(message, me)) ? message : null;
+  };
+
+  // 1) React: { message_id, emoji }. Same emoji fari aape ke emoji khali hoy to reaction hatay.
+  socket.on('react_message', async ({ message_id, emoji } = {}) => {
+    try {
+      const message = await load(message_id);
+      if (!message || message.deleted_at) return;
+      const value = typeof emoji === 'string' ? emoji.trim().slice(0, 32) : '';
+      const mine = message.reactions.find((r) => r.user_id === me);
+
+      const removing = !value || mine?.emoji === value;
+      if (removing) {
+        await db.query('DELETE FROM message_reactions WHERE message_id = ? AND user_id = ?', [message.id, me]);
+      } else {
+        await db.query(
+          `INSERT INTO message_reactions (message_id, user_id, emoji) VALUES (?, ?, ?)
+           ON DUPLICATE KEY UPDATE emoji = VALUES(emoji), created_at = CURRENT_TIMESTAMP`,
+          [message.id, me, value]
+        );
+        // Bija na message par react karyu -> message lakhnar ne notification
+        if (message.sender_id !== me) {
+          io.to(`user_${message.sender_id}`).emit('reaction_added', {
+            message_id: message.id,
+            emoji: value,
+            user_id: me,
+            user_name: socket.user.name,
+            group_id: message.group_id,
+            text: message.text,
+            file_name: message.file_name,
+            file_type: message.file_type,
+          });
+        }
+      }
+      const updated = await loadMessage(message.id);
+      broadcastUpdate(message, { reactions: updated.reactions });
+    } catch (err) {
+      console.error('❌ React error:', err.message);
+    }
+  });
+
+  // 2) Edit: { message_id, text }. Fakt potano, delete na thayelo (ane EDIT_MINUTES hoy to eni andar).
+  socket.on('edit_message', async ({ message_id, text } = {}, reply) => {
+    const done = (result) => typeof reply === 'function' && reply(result);
+    try {
+      const message = await load(message_id);
+      if (!message || message.sender_id !== me || message.deleted_at) return done({ error: 'Aa message edit na thay' });
+      const age = Date.now() - new Date(message.created_at).getTime();
+      if (EDIT_MINUTES && age > EDIT_MINUTES * 60 * 1000) {
+        return done({ error: `${EDIT_MINUTES} minute pachhi edit na thay` });
+      }
+      const clean = typeof text === 'string' ? text.trim() : '';
+      if (!clean && !message.file_url) return done({ error: 'Message khali na rakhi shakay' });
+      if (clean === message.text) return done({ ok: true });
+
+      const editedAt = new Date();
+      await db.query('UPDATE messages SET text = ?, edited_at = ? WHERE id = ?', [clean, editedAt, message.id]);
+      broadcastUpdate(message, { text: clean, edited_at: editedAt });
+      done({ ok: true });
+    } catch (err) {
+      console.error('❌ Edit error:', err.message);
+      done({ error: 'Edit na thayu' });
+    }
+  });
+
+  // 3) Delete: { message_id, for_everyone }
+  //    for_everyone = true  -> fakt mokalnar j; text/file kadhi nakho, badha ne "delete thayo" dekhay
+  //    for_everyone = false -> fakt mara mate chhupavo
+  socket.on('delete_message', async ({ message_id, for_everyone } = {}) => {
+    try {
+      const message = await load(message_id);
+      if (!message) return;
+
+      if (!for_everyone) {
+        await db.query('INSERT IGNORE INTO message_hidden (message_id, user_id) VALUES (?, ?)', [message.id, me]);
+        io.to(`user_${me}`).emit('message_hidden', { id: message.id });
+        return;
+      }
+
+      if (message.sender_id !== me || message.deleted_at) return;
+      const deletedAt = new Date();
+      await db.query(
+        `UPDATE messages SET deleted_at = ?, text = '', file_url = NULL, file_name = NULL, file_type = NULL, file_size = NULL
+         WHERE id = ?`,
+        [deletedAt, message.id]
+      );
+      await db.query('DELETE FROM message_reactions WHERE message_id = ?', [message.id]);
+      broadcastUpdate(message, {
+        deleted_at: deletedAt,
+        text: '',
+        file_url: null,
+        file_name: null,
+        file_type: null,
+        file_size: null,
+        reactions: [],
+        reply_to: null,
+      });
+
+      // File have koi message ma na vaparati hoy (forward copy pan nahi) to disk mathi pan kadho
+      const name = storedName(message.file_url);
+      if (name) {
+        const [[used]] = await db.query('SELECT COUNT(*) AS c FROM messages WHERE file_url = ?', [message.file_url]);
+        if (!used.c) fs.unlink(path.join(UPLOAD_DIR, name), () => {});
+      }
+    } catch (err) {
+      console.error('❌ Delete error:', err.message);
+    }
+  });
+
+  // 4) Forward: { message_id, targets: [{ type: 'user' | 'group', id }] }
+  //    Server pote copy banave (file sathe). Browser bija ni file no link muki na shake.
+  socket.on('forward_message', async ({ message_id, targets } = {}, reply) => {
+    const done = (result) => typeof reply === 'function' && reply(result);
+    try {
+      const message = await load(message_id);
+      if (!message || message.deleted_at) return done({ error: 'Aa message forward na thay' });
+      const list = Array.isArray(targets) ? targets.slice(0, MAX_FORWARD_TARGETS) : [];
+      let sent = 0;
+
+      for (const t of list) {
+        const id = Number(t?.id);
+        if (!Number.isInteger(id)) continue;
+        const isGroup = t.type === 'group';
+
+        if (isGroup) {
+          const [rows] = await db.query('SELECT 1 FROM group_members WHERE group_id = ? AND user_id = ?', [id, me]);
+          if (!rows.length) continue; // member nathi
+        } else {
+          const [rows] = await db.query('SELECT 1 FROM users WHERE id = ?', [id]);
+          if (!rows.length || id === me) continue;
+        }
+
+        const deliveredAt = !isGroup && tabCount(id) > 0 ? new Date() : null;
+        const [result] = await db.query(
+          `INSERT INTO messages (sender_id, receiver_id, group_id, text, file_url, file_name, file_type, file_size, forwarded, delivered_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+          [
+            me,
+            isGroup ? null : id,
+            isGroup ? id : null,
+            message.text || '',
+            message.file_url,
+            message.file_name,
+            message.file_type,
+            message.file_size,
+            deliveredAt,
+          ]
+        );
+        const copy = await loadMessage(result.insertId);
+        io.to(roomsOf(copy)).emit('receive_message', copy);
+        sent += 1;
+      }
+      done({ ok: true, sent });
+    } catch (err) {
+      console.error('❌ Forward error:', err.message);
+      done({ error: 'Forward na thayu' });
+    }
+  });
+}
+
+module.exports = { registerMessageActions, cleanReplyId };

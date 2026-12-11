@@ -24,7 +24,8 @@ var server = http.createServer(app);
 
 // Socket.io ne aa j server sathe jodo
 var initSocket = require('../socket');
-initSocket(server);
+// io ne app ma rakho, jethi controller (jem ke group banave tyare) live event mokli shake
+app.set('io', initSocket(server));
 
 /**
  * Listen on provided port, on all network interfaces.

@@ -8,7 +8,7 @@ const INLINE_TYPES = /^(image|audio|video)\/|^application\/pdf$|^text\/plain$/;
 
 // GET /uploads/:name  -> file aapo, pan FAKT jene adhikar hoy ene:
 //   (a) jene file upload kari (naam "<userId>-..." thi sharu thay), athva
-//   (b) je message ma aa file che eno sender ke receiver
+//   (b) je message ma aa file che eno sender ke receiver, athva (c) e group no member
 async function serveFile(req, res) {
   try {
     const me = req.user.id;
@@ -18,8 +18,11 @@ async function serveFile(req, res) {
 
     const [rows] = await db.query(
       `SELECT file_name, file_type FROM messages
-       WHERE file_url = ? AND (sender_id = ? OR receiver_id = ?) LIMIT 1`,
-      [`/uploads/${name}`, me, me]
+       WHERE file_url = ?
+         AND (sender_id = ? OR receiver_id = ?
+              OR group_id IN (SELECT group_id FROM group_members WHERE user_id = ?))
+       LIMIT 1`,
+      [`/uploads/${name}`, me, me, me]
     );
     const isUploader = name.startsWith(`${me}-`);
     if (!rows.length && !isUploader) return res.status(403).json({ error: 'Aa file jova no adhikar nathi' });
