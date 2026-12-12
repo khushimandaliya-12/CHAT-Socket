@@ -3,6 +3,7 @@ const db = require('../config/db').promise();
 // Message ne browser ma mokalva layak banavo. Badhe (history, navo message, edit...) aa j vaparvanu,
 // jethi dar jagya e message no "aakar" ek sarkho rahe:
 //   sender_name, reply_to { id, sender_id, sender_name, text, file_name, file_type, deleted },
+//   media { kind: 'gif' | 'sticker', url, w, h } | null, reply_to.media_kind,
 //   reactions [{ user_id, emoji }], forwarded (true/false), pinned_at/pinned_by,
 //   link_preview { url, title, description, image, site }, starred (fakt history ma, "mane" mate)
 // "Badha mate delete" thayelo hoy to text/file/reactions kadhi nakho.
@@ -14,8 +15,10 @@ const selectSql = (starred) => `
          m.file_url, m.file_name, m.file_type, m.file_size, m.forwarded,
          m.delivered_at, m.seen_at, m.edited_at, m.deleted_at, m.created_at,
          m.pinned_at, m.pinned_by, m.link_preview,
+         m.media_kind, m.media_url, m.media_w, m.media_h,
          r.id AS r_id, r.sender_id AS r_sender_id, ru.name AS r_sender_name, r.text AS r_text,
-         r.file_name AS r_file_name, r.file_type AS r_file_type, r.deleted_at AS r_deleted_at
+         r.file_name AS r_file_name, r.file_type AS r_file_type, r.media_kind AS r_media_kind,
+         r.deleted_at AS r_deleted_at
   FROM messages m
   JOIN users u ON u.id = m.sender_id
   LEFT JOIN messages r ON r.id = m.reply_to_id
@@ -44,6 +47,11 @@ function shape(row, reactions) {
     file_name: deleted ? null : row.file_name,
     file_type: deleted ? null : row.file_type,
     file_size: deleted ? null : row.file_size,
+    // GIF / sticker: delete thayo hoy ke media j na hoy to null
+    media:
+      deleted || !row.media_kind
+        ? null
+        : { kind: row.media_kind, url: row.media_url, w: row.media_w ?? null, h: row.media_h ?? null },
     forwarded: Boolean(row.forwarded),
     delivered_at: row.delivered_at,
     seen_at: row.seen_at,
@@ -63,6 +71,7 @@ function shape(row, reactions) {
             text: row.r_deleted_at ? '' : row.r_text,
             file_name: row.r_deleted_at ? null : row.r_file_name,
             file_type: row.r_deleted_at ? null : row.r_file_type,
+            media_kind: row.r_deleted_at ? null : row.r_media_kind || null,
             deleted: Boolean(row.r_deleted_at),
           }
         : null,

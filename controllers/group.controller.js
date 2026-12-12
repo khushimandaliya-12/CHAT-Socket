@@ -29,7 +29,7 @@ async function listGroups(req, res) {
               (SELECT COUNT(*) FROM messages
                 WHERE group_id = g.id AND sender_id <> ? AND id > COALESCE(gm.last_read_message_id, 0)) AS unread_count,
               m.id AS m_id, m.sender_id AS m_sender_id, su.name AS m_sender_name, m.text AS m_text,
-              m.file_name AS m_file_name, m.file_type AS m_file_type, m.created_at AS m_created_at,
+              m.file_name AS m_file_name, m.file_type AS m_file_type, m.media_kind AS m_media_kind, m.created_at AS m_created_at,
               m.deleted_at AS m_deleted_at
        FROM group_members gm
        JOIN chat_groups g ON g.id = gm.group_id
@@ -62,6 +62,7 @@ async function listGroups(req, res) {
               text: r.m_text,
               file_name: r.m_file_name,
               file_type: r.m_file_type,
+              media_kind: r.m_media_kind || null,
               deleted_at: r.m_deleted_at,
               created_at: r.m_created_at,
             }

@@ -10,8 +10,9 @@ const EDIT_MINUTES = Math.max(Number(process.env.MESSAGE_EDIT_MINUTES ?? 0) || 0
 const MAX_FORWARD_TARGETS = 10;
 
 // Message ma link hoy to preview lavi ne DB ma save karo ane badha ne mokalo (message pehla j jaay, preview pachhi)
+// GIF / sticker vala message ma preview nahi
 function attachLinkPreview(io, message) {
-  if (!message?.text || !firstUrl(message.text)) return;
+  if (!message?.text || message.media || !firstUrl(message.text)) return;
   getLinkPreview(message.text)
     .then(async (preview) => {
       if (!preview) return;
@@ -80,6 +81,7 @@ function registerMessageActions({ io, socket, me, tabCount }) {
             text: message.text,
             file_name: message.file_name,
             file_type: message.file_type,
+            media_kind: message.media?.kind || null,
           });
         }
       }
@@ -101,7 +103,9 @@ function registerMessageActions({ io, socket, me, tabCount }) {
         return done({ error: `Messages can only be edited within ${EDIT_MINUTES} minutes` });
       }
       const clean = typeof text === 'string' ? text.trim() : '';
-      if (!clean && !message.file_url) return done({ error: 'Message can\'t be empty' });
+      // GIF / sticker (text vagar) edit na thay
+      if (message.media && !message.text) return done({ error: 'This message can\'t be edited' });
+      if (!clean && !message.file_url && !message.media) return done({ error: 'Message can\'t be empty' });
       if (clean === message.text) return done({ ok: true });
 
       const editedAt = new Date();
@@ -131,7 +135,8 @@ function registerMessageActions({ io, socket, me, tabCount }) {
       if (message.sender_id !== me || message.deleted_at) return;
       const deletedAt = new Date();
       await db.query(
-        `UPDATE messages SET deleted_at = ?, text = '', file_url = NULL, file_name = NULL, file_type = NULL, file_size = NULL
+        `UPDATE messages SET deleted_at = ?, text = '', file_url = NULL, file_name = NULL, file_type = NULL, file_size = NULL,
+                media_kind = NULL, media_url = NULL, media_w = NULL, media_h = NULL
          WHERE id = ?`,
         [deletedAt, message.id]
       );
@@ -143,6 +148,7 @@ function registerMessageActions({ io, socket, me, tabCount }) {
         file_name: null,
         file_type: null,
         file_size: null,
+        media: null,
         reactions: [],
         reply_to: null,
       });
@@ -150,7 +156,12 @@ function registerMessageActions({ io, socket, me, tabCount }) {
       // File have koi message ma na vaparati hoy (forward copy pan nahi) to disk mathi pan kadho
       const name = storedName(message.file_url);
       if (name) {
-        const [[used]] = await db.query('SELECT COUNT(*) AS c FROM messages WHERE file_url = ?', [message.file_url]);
+        // Sticker tarike save kareli file pan disk par rehva do
+        const [[used]] = await db.query(
+          `SELECT (SELECT COUNT(*) FROM messages WHERE file_url = ? OR media_url = ?)
+                + (SELECT COUNT(*) FROM user_stickers WHERE file_url = ?) AS c`,
+          [message.file_url, message.file_url, message.file_url]
+        );
         if (!used.c) fs.unlink(path.join(UPLOAD_DIR, name), () => {});
       }
     } catch (err) {
@@ -196,8 +207,9 @@ function registerMessageActions({ io, socket, me, tabCount }) {
 
         const deliveredAt = !isGroup && tabCount(id) > 0 ? new Date() : null;
         const [result] = await db.query(
-          `INSERT INTO messages (sender_id, receiver_id, group_id, text, file_url, file_name, file_type, file_size, forwarded, delivered_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+          `INSERT INTO messages (sender_id, receiver_id, group_id, text, file_url, file_name, file_type, file_size,
+                                 media_kind, media_url, media_w, media_h, forwarded, delivered_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
           [
             me,
             isGroup ? null : id,
@@ -207,6 +219,11 @@ function registerMessageActions({ io, socket, me, tabCount }) {
             message.file_name,
             message.file_type,
             message.file_size,
+            // GIF / sticker pan copy thay (asal message mathi)
+            message.media?.kind ?? null,
+            message.media?.url ?? null,
+            message.media?.w ?? null,
+            message.media?.h ?? null,
             deliveredAt,
           ]
         );

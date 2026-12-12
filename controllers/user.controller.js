@@ -15,7 +15,7 @@ async function listUsers(req, res) {
               EXISTS(SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = u.id) AS blocked,
               COALESCE(cs.muted, 0) AS muted, COALESCE(cs.archived, 0) AS archived,
               m.id AS m_id, m.sender_id AS m_sender_id, m.text AS m_text,
-              m.file_name AS m_file_name, m.file_type AS m_file_type,
+              m.file_name AS m_file_name, m.file_type AS m_file_type, m.media_kind AS m_media_kind,
               m.delivered_at AS m_delivered_at, m.seen_at AS m_seen_at, m.created_at AS m_created_at,
               m.deleted_at AS m_deleted_at,
               (SELECT COUNT(*) FROM messages
@@ -50,6 +50,7 @@ async function listUsers(req, res) {
               text: r.m_text,
               file_name: r.m_file_name,
               file_type: r.m_file_type,
+              media_kind: r.m_media_kind || null,
               delivered_at: r.m_delivered_at,
               seen_at: r.m_seen_at,
               deleted_at: r.m_deleted_at,

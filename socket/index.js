@@ -8,6 +8,7 @@ const { allowedOrigins } = require('../config/cors');
 const registerGroupHandlers = require('./groupHandlers');
 const { registerMessageActions, cleanReplyId, attachLinkPreview } = require('./messageActions');
 const { loadMessage, isBlocked } = require('../utils/messages');
+const { checkMedia } = require('../utils/media');
 
 // ---------- ONLINE TRACKING ----------
 // Online kon che e server na sacha socket "room" mathi ganiye (user_5 room ma ketla tab khula che).
@@ -135,12 +136,13 @@ function initSocket(server) {
     // Health check: React "tu jive che?" puchhe, javab aapo (mrut connection pakadva)
     socket.on('health', (reply) => typeof reply === 'function' && reply({ ok: true }));
 
-    // 2) Private message: { receiver_id, text, file?, reply_to_id?, client_id? }, reply(ack)
+    // 2) Private message: { receiver_id, text, file?, media?, reply_to_id?, client_id? }, reply(ack)
+    //    media = GIF / sticker { kind: 'gif' | 'sticker', url, w, h } (utils/media.js checkMedia)
     //    client_id = browser e banavelu kamchalau id: e j message pacho aave tyare browser oolkhi shake
     //    reply = "malyu" no javab ({ ok, id } athva { error }); na aave to browser fari jode
     //    file = /users/upload no javab { file_url, file_name, file_type, file_size }
     //    sender_id browser thi nahi levano, nahi to koi bija na naam thi message mokli shake.
-    socket.on('private_message', async ({ receiver_id, text, file, reply_to_id, client_id } = {}, reply) => {
+    socket.on('private_message', async ({ receiver_id, text, file, media, reply_to_id, client_id } = {}, reply) => {
       const done = (result) => typeof reply === 'function' && reply(result);
       try {
         const receiverId = Number(receiver_id);
@@ -153,7 +155,11 @@ function initSocket(server) {
         }
         const cleanText = typeof text === 'string' ? text.trim() : '';
         const cleanFile = checkFile(file, me);
-        if (!cleanText && !cleanFile) return done({ error: 'Message is empty' }); // text ke file, ek to joie j
+        const cleanMedia = await checkMedia(media, me);
+        // text, file ke media (GIF/sticker), ek to joie j
+        if (!cleanText && !cleanFile && !cleanMedia) {
+          return done({ error: media ? 'Invalid sticker or GIF' : 'Message is empty' });
+        }
         const replyToId = await cleanReplyId(reply_to_id, { me, otherId: receiverId });
 
         // Samne valo atyare online hoy to message turant pahonchi jaay (✓✓), nahi to fakt ✓
@@ -161,8 +167,9 @@ function initSocket(server) {
 
         // pehla DB ma SAVE karo, jethi refresh pachhi pan message rahe
         const [result] = await db.query(
-          `INSERT INTO messages (sender_id, receiver_id, reply_to_id, text, file_url, file_name, file_type, file_size, delivered_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO messages (sender_id, receiver_id, reply_to_id, text, file_url, file_name, file_type, file_size,
+                                 media_kind, media_url, media_w, media_h, delivered_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             me,
             receiverId,
@@ -172,6 +179,10 @@ function initSocket(server) {
             cleanFile?.file_name ?? null,
             cleanFile?.file_type ?? null,
             cleanFile?.file_size ?? null,
+            cleanMedia?.kind ?? null,
+            cleanMedia?.url ?? null,
+            cleanMedia?.w ?? null,
+            cleanMedia?.h ?? null,
             deliveredAt,
           ]
         );

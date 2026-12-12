@@ -13,6 +13,8 @@ var fileRouter = require('./routes/file.routes');
 var groupRouter = require('./routes/group.routes');
 var messageRouter = require('./routes/message.routes');
 var chatRouter = require('./routes/chat.routes');
+var stickerRouter = require('./routes/sticker.routes');
+var gifRouter = require('./routes/gif.routes');
 var { allowedOrigins } = require('./config/cors');
 require('./config/db');
 
@@ -43,6 +45,8 @@ app.use('/uploads', fileRouter); // chat ni file: token + permission check pachh
 app.use('/groups', groupRouter); // group chat (login jaruri)
 app.use('/messages', messageRouter); // star, message info
 app.use('/chats', chatRouter); // mute / archive
+app.use('/stickers', stickerRouter); // mara saved sticker (login jaruri)
+app.use('/gifs', gifRouter); // GIPHY search proxy (login jaruri)
 
 // catch 404 and forward to error handler
 app.use(function(req, res, next) {

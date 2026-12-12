@@ -1,5 +1,6 @@
 const db = require('../config/db').promise();
 const { loadMessage } = require('../utils/messages');
+const { checkMedia } = require('../utils/media');
 const { cleanReplyId, attachLinkPreview } = require('./messageActions');
 
 // Group chat na socket event. socket/index.js dar navi connection par aa function bolave.
@@ -37,20 +38,24 @@ function registerGroupHandlers({ io, socket, me, checkFile }) {
     }
   };
 
-  // 2) Group message: { group_id, text, file?, reply_to_id?, client_id? }, reply(ack) - private jevu j
-  socket.on('group_message', async ({ group_id, text, file, reply_to_id, client_id } = {}, reply) => {
+  // 2) Group message: { group_id, text, file?, media?, reply_to_id?, client_id? }, reply(ack) - private jevu j
+  socket.on('group_message', async ({ group_id, text, file, media, reply_to_id, client_id } = {}, reply) => {
     const done = (result) => typeof reply === 'function' && reply(result);
     try {
       const groupId = Number(group_id);
       if (!Number.isInteger(groupId) || !(await isMember(groupId))) return done({ error: 'You are not in this group' });
       const cleanText = typeof text === 'string' ? text.trim() : '';
       const cleanFile = checkFile(file, me);
-      if (!cleanText && !cleanFile) return done({ error: 'Message is empty' });
+      const cleanMedia = await checkMedia(media, me);
+      if (!cleanText && !cleanFile && !cleanMedia) {
+        return done({ error: media ? 'Invalid sticker or GIF' : 'Message is empty' });
+      }
       const replyToId = await cleanReplyId(reply_to_id, { groupId });
 
       const [result] = await db.query(
-        `INSERT INTO messages (sender_id, group_id, reply_to_id, text, file_url, file_name, file_type, file_size)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO messages (sender_id, group_id, reply_to_id, text, file_url, file_name, file_type, file_size,
+                               media_kind, media_url, media_w, media_h)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           me,
           groupId,
@@ -60,6 +65,10 @@ function registerGroupHandlers({ io, socket, me, checkFile }) {
           cleanFile?.file_name ?? null,
           cleanFile?.file_type ?? null,
           cleanFile?.file_size ?? null,
+          cleanMedia?.kind ?? null,
+          cleanMedia?.url ?? null,
+          cleanMedia?.w ?? null,
+          cleanMedia?.h ?? null,
         ]
       );
       const msg = await loadMessage(result.insertId);

@@ -75,10 +75,32 @@ function uploadImage(req, res, next) {
   });
 }
 
+// Sticker: fakt png / webp / gif, 1 MB sudhi (same "<userId>-..." naam, same uploads folder)
+const STICKER_TYPES = { 'image/png': ['.png'], 'image/webp': ['.webp'], 'image/gif': ['.gif'] };
+const stickerUpload = multer({
+  storage,
+  limits: { fileSize: 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase();
+    if (STICKER_TYPES[file.mimetype]?.includes(ext)) return cb(null, true);
+    const err = new Error('Sticker must be a PNG, WebP or GIF image');
+    err.status = 400;
+    cb(err);
+  },
+});
+
+function uploadSticker(req, res, next) {
+  stickerUpload.single('file')(req, res, (err) => {
+    if (!err) return next();
+    if (err.code === 'LIMIT_FILE_SIZE') return res.status(400).json({ error: 'Sticker must be under 1 MB' });
+    res.status(err.status || 400).json({ error: err.message });
+  });
+}
+
 // "/uploads/<naam>" mathi naam kadho. Khoto format hoy (jem ke "../" thi bija folder ma javu) to null.
 function storedName(fileUrl) {
   const match = typeof fileUrl === 'string' && fileUrl.match(/^\/uploads\/([\w-]+\.[a-z0-9]+)$/);
   return match ? match[1] : null;
 }
 
-module.exports = { uploadSingle, uploadImage, UPLOAD_DIR, storedName };
+module.exports = { uploadSingle, uploadImage, uploadSticker, UPLOAD_DIR, storedName };
