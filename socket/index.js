@@ -7,6 +7,7 @@ const { UPLOAD_DIR, storedName } = require('../middleware/upload');
 const { allowedOrigins } = require('../config/cors');
 const registerGroupHandlers = require('./groupHandlers');
 const { registerMessageActions, cleanReplyId, attachLinkPreview } = require('./messageActions');
+const registerCallHandlers = require('./callHandlers');
 const { loadMessage, isBlocked } = require('../utils/messages');
 const { checkMedia } = require('../utils/media');
 
@@ -235,6 +236,9 @@ function initSocket(server) {
 
     // 6) Message par kaam: react, edit, delete, forward
     registerMessageActions({ io, socket, me, tabCount });
+
+    // 7) Voice / video call (signaling)
+    registerCallHandlers({ io, socket, me, tabCount });
 
     // Jyare user tab bandh kare / refresh kare / logout kare / internet jaay
     socket.on('disconnect', (reason) => {

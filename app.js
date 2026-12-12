@@ -15,6 +15,7 @@ var messageRouter = require('./routes/message.routes');
 var chatRouter = require('./routes/chat.routes');
 var stickerRouter = require('./routes/sticker.routes');
 var gifRouter = require('./routes/gif.routes');
+var callRouter = require('./routes/call.routes');
 var { allowedOrigins } = require('./config/cors');
 require('./config/db');
 
@@ -47,6 +48,7 @@ app.use('/messages', messageRouter); // star, message info
 app.use('/chats', chatRouter); // mute / archive
 app.use('/stickers', stickerRouter); // mara saved sticker (login jaruri)
 app.use('/gifs', gifRouter); // GIPHY search proxy (login jaruri)
+app.use('/calls', callRouter); // mari call history (login jaruri)
 
 // catch 404 and forward to error handler
 app.use(function(req, res, next) {
