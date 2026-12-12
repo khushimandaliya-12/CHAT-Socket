@@ -111,7 +111,7 @@ async function updateMe(req, res) {
 async function setAvatar(req, res) {
   try {
     const url = req.file ? `/uploads/${req.file.filename}` : null;
-    if (req.method === 'POST' && !url) return res.status(400).json({ error: 'Photo pasand karo' });
+    if (req.method === 'POST' && !url) return res.status(400).json({ error: 'Select a photo' });
     await db.query('UPDATE users SET avatar_url = ? WHERE id = ?', [url, req.user.id]);
     notifyUsersChanged(req);
     getMe(req, res);
@@ -125,7 +125,7 @@ async function setBlock(req, res) {
   try {
     const me = req.user.id;
     const other = Number(req.params.id);
-    if (!Number.isInteger(other) || other === me) return res.status(400).json({ error: 'Khoto user' });
+    if (!Number.isInteger(other) || other === me) return res.status(400).json({ error: 'Invalid user' });
     if (req.method === 'POST') {
       await db.query('INSERT IGNORE INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)', [me, other]);
     } else {

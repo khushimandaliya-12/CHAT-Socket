@@ -8,11 +8,11 @@ async function updateSettings(req, res) {
     const type = req.params.type;
     const chatId = Number(req.params.id);
     if (!['user', 'group'].includes(type) || !Number.isInteger(chatId)) {
-      return res.status(400).json({ error: 'Khoti chat' });
+      return res.status(400).json({ error: 'Invalid chat' });
     }
     if (type === 'group') {
       const [rows] = await db.query('SELECT 1 FROM group_members WHERE group_id = ? AND user_id = ?', [chatId, me]);
-      if (!rows.length) return res.status(403).json({ error: 'Tame aa group ma nathi' });
+      if (!rows.length) return res.status(403).json({ error: 'You are not in this group' });
     }
 
     const [[current]] = await db.query(

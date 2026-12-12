@@ -7,12 +7,12 @@ function tokenFromHeader(req) {
 }
 
 function checkToken(token, req, res, next) {
-  if (!token) return res.status(401).json({ error: 'Login karo' });
+  if (!token) return res.status(401).json({ error: 'Please log in' });
   try {
     req.user = verifyToken(token); // have controller ma req.user.id vapri shakay
     next();
   } catch {
-    res.status(401).json({ error: 'Session puro thayo, fari login karo' });
+    res.status(401).json({ error: 'Session expired, please log in again' });
   }
 }
 

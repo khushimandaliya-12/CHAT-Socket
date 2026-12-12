@@ -36,7 +36,7 @@ const upload = multer({
   fileFilter: (req, file, cb) => {
     const ext = path.extname(file.originalname).toLowerCase();
     if (ALLOWED_EXT.includes(ext)) return cb(null, true);
-    const err = new Error(`Aa type ni file na mokli shakay (${ext || 'extension vagar'})`);
+    const err = new Error(`This file type can't be sent (${ext || 'no extension'})`);
     err.status = 400;
     cb(err);
   },
@@ -47,7 +47,7 @@ function uploadSingle(req, res, next) {
   upload.single('file')(req, res, (err) => {
     if (!err) return next();
     if (err.code === 'LIMIT_FILE_SIZE') {
-      return res.status(400).json({ error: `File ${MAX_MB} MB thi moti na chale` });
+      return res.status(400).json({ error: `File must be under ${MAX_MB} MB` });
     }
     res.status(err.status || 400).json({ error: err.message });
   });
@@ -61,7 +61,7 @@ const imageUpload = multer({
   fileFilter: (req, file, cb) => {
     const ext = path.extname(file.originalname).toLowerCase();
     if (IMAGE_EXT.includes(ext) && file.mimetype.startsWith('image/')) return cb(null, true);
-    const err = new Error('Fakt photo (jpg, png, gif, webp) chale');
+    const err = new Error('Only photos (jpg, png, gif, webp) are allowed');
     err.status = 400;
     cb(err);
   },
@@ -70,7 +70,7 @@ const imageUpload = multer({
 function uploadImage(req, res, next) {
   imageUpload.single('file')(req, res, (err) => {
     if (!err) return next();
-    if (err.code === 'LIMIT_FILE_SIZE') return res.status(400).json({ error: 'Photo 5 MB thi moto na chale' });
+    if (err.code === 'LIMIT_FILE_SIZE') return res.status(400).json({ error: 'Photo must be under 5 MB' });
     res.status(err.status || 400).json({ error: err.message });
   });
 }

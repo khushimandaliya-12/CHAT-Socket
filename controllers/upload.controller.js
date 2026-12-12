@@ -1,7 +1,7 @@
 // POST /users/upload  (form-data ma "file")
 // Fakt file save kare ane eni details pachhi aape. Message socket thi mokalay che.
 function uploadFile(req, res) {
-  if (!req.file) return res.status(400).json({ error: 'File pasand karo' });
+  if (!req.file) return res.status(400).json({ error: 'Select a file' });
   res.json({
     file_url: `/uploads/${req.file.filename}`,
     file_name: req.file.originalname,

@@ -14,7 +14,7 @@ async function serveFile(req, res) {
     const me = req.user.id;
     const name = storedName(`/uploads/${req.params.name}`);
     const fullPath = name && path.join(UPLOAD_DIR, name);
-    if (!name || !fs.existsSync(fullPath)) return res.status(404).json({ error: 'File nathi' });
+    if (!name || !fs.existsSync(fullPath)) return res.status(404).json({ error: 'File not found' });
 
     const [rows] = await db.query(
       `SELECT file_name, file_type FROM messages
@@ -37,7 +37,7 @@ async function serveFile(req, res) {
       );
       isAvatar = avatars.length > 0;
     }
-    if (!rows.length && !isUploader && !isAvatar) return res.status(403).json({ error: 'Aa file jova no adhikar nathi' });
+    if (!rows.length && !isUploader && !isAvatar) return res.status(403).json({ error: 'You don\'t have access to this file' });
 
     const originalName = rows[0]?.file_name || name;
     const type = rows[0]?.file_type || (isAvatar ? 'image/' : '');

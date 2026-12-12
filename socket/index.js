@@ -144,16 +144,16 @@ function initSocket(server) {
       const done = (result) => typeof reply === 'function' && reply(result);
       try {
         const receiverId = Number(receiver_id);
-        if (!Number.isInteger(receiverId)) return done({ error: 'Khoto user' });
+        if (!Number.isInteger(receiverId)) return done({ error: 'Invalid user' });
         // Block hoy (koi pan baju thi) to message nahi jaay; mokalnar ne khabar aapo
         if (await isBlocked(me, receiverId)) {
-          const error = 'Aa user sathe message mokli shakatu nathi (block che)';
+          const error = 'You can\'t message this user (blocked)';
           socket.emit('message_error', { error });
           return done({ error });
         }
         const cleanText = typeof text === 'string' ? text.trim() : '';
         const cleanFile = checkFile(file, me);
-        if (!cleanText && !cleanFile) return done({ error: 'Khali message' }); // text ke file, ek to joie j
+        if (!cleanText && !cleanFile) return done({ error: 'Message is empty' }); // text ke file, ek to joie j
         const replyToId = await cleanReplyId(reply_to_id, { me, otherId: receiverId });
 
         // Samne valo atyare online hoy to message turant pahonchi jaay (✓✓), nahi to fakt ✓
@@ -185,7 +185,7 @@ function initSocket(server) {
         done({ ok: true, id: msg.id });
       } catch (err) {
         console.error('❌ Message save error:', err.message);
-        done({ error: 'Message save na thayo' });
+        done({ error: 'Message could not be sent' });
       }
     });
 

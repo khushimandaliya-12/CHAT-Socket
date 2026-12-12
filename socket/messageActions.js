@@ -95,13 +95,13 @@ function registerMessageActions({ io, socket, me, tabCount }) {
     const done = (result) => typeof reply === 'function' && reply(result);
     try {
       const message = await load(message_id);
-      if (!message || message.sender_id !== me || message.deleted_at) return done({ error: 'Aa message edit na thay' });
+      if (!message || message.sender_id !== me || message.deleted_at) return done({ error: 'This message can\'t be edited' });
       const age = Date.now() - new Date(message.created_at).getTime();
       if (EDIT_MINUTES && age > EDIT_MINUTES * 60 * 1000) {
-        return done({ error: `${EDIT_MINUTES} minute pachhi edit na thay` });
+        return done({ error: `Messages can only be edited within ${EDIT_MINUTES} minutes` });
       }
       const clean = typeof text === 'string' ? text.trim() : '';
-      if (!clean && !message.file_url) return done({ error: 'Message khali na rakhi shakay' });
+      if (!clean && !message.file_url) return done({ error: 'Message can\'t be empty' });
       if (clean === message.text) return done({ ok: true });
 
       const editedAt = new Date();
@@ -110,7 +110,7 @@ function registerMessageActions({ io, socket, me, tabCount }) {
       done({ ok: true });
     } catch (err) {
       console.error('❌ Edit error:', err.message);
-      done({ error: 'Edit na thayu' });
+      done({ error: 'Could not edit message' });
     }
   });
 
@@ -177,7 +177,7 @@ function registerMessageActions({ io, socket, me, tabCount }) {
     const done = (result) => typeof reply === 'function' && reply(result);
     try {
       const message = await load(message_id);
-      if (!message || message.deleted_at) return done({ error: 'Aa message forward na thay' });
+      if (!message || message.deleted_at) return done({ error: 'This message can\'t be forwarded' });
       const list = Array.isArray(targets) ? targets.slice(0, MAX_FORWARD_TARGETS) : [];
       let sent = 0;
 
@@ -218,7 +218,7 @@ function registerMessageActions({ io, socket, me, tabCount }) {
       done({ ok: true, sent });
     } catch (err) {
       console.error('❌ Forward error:', err.message);
-      done({ error: 'Forward na thayu' });
+      done({ error: 'Could not forward message' });
     }
   });
 }

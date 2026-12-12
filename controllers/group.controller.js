@@ -80,14 +80,14 @@ async function createGroup(req, res) {
   const ids = Array.isArray(req.body?.member_ids) ? req.body.member_ids.map(Number) : [];
   const memberIds = [...new Set(ids.filter((id) => Number.isInteger(id) && id !== me))];
 
-  if (!name || name.length > 100) return res.status(400).json({ error: 'Group nu naam lakho (100 akshar sudhi)' });
-  if (!memberIds.length) return res.status(400).json({ error: 'Ochha ma ochho ek member pasand karo' });
+  if (!name || name.length > 100) return res.status(400).json({ error: 'Enter a group name (up to 100 characters)' });
+  if (!memberIds.length) return res.status(400).json({ error: 'Select at least one member' });
 
   const conn = await db.getConnection();
   try {
     // Fakt sacha users j umeray
     const [found] = await conn.query('SELECT id FROM users WHERE id IN (?)', [memberIds]);
-    if (found.length !== memberIds.length) return res.status(400).json({ error: 'Koi user malyo nahi' });
+    if (found.length !== memberIds.length) return res.status(400).json({ error: 'No users found' });
 
     // Group + members ek sathe (transaction): vachche bhool thay to kai j save na thay
     await conn.beginTransaction();
@@ -117,7 +117,7 @@ async function getGroupMessages(req, res) {
   try {
     const me = req.user.id;
     const groupId = Number(req.params.id);
-    if (!(await getMembership(groupId, me))) return res.status(403).json({ error: 'Tame aa group ma nathi' });
+    if (!(await getMembership(groupId, me))) return res.status(403).json({ error: 'You are not in this group' });
 
     const messages = await loadMessages('m.group_id = ?', [groupId], me);
     const [members] = await db.query(
@@ -140,7 +140,7 @@ async function leaveGroup(req, res) {
     const me = req.user.id;
     const groupId = Number(req.params.id);
     const membership = await getMembership(groupId, me);
-    if (!membership) return res.status(403).json({ error: 'Tame aa group ma nathi' });
+    if (!membership) return res.status(403).json({ error: 'You are not in this group' });
 
     await db.query('DELETE FROM group_members WHERE group_id = ? AND user_id = ?', [groupId, me]);
     const [left] = await db.query('SELECT user_id, role FROM group_members WHERE group_id = ? ORDER BY joined_at, id', [
@@ -174,11 +174,11 @@ async function requireAdmin(req, res) {
   const groupId = Number(req.params.id);
   const membership = await getMembership(groupId, req.user.id);
   if (!membership) {
-    res.status(403).json({ error: 'Tame aa group ma nathi' });
+    res.status(403).json({ error: 'You are not in this group' });
     return null;
   }
   if (membership.role !== 'admin') {
-    res.status(403).json({ error: 'Fakt admin j aa kari shake' });
+    res.status(403).json({ error: 'Only admins can do this' });
     return null;
   }
   return groupId;
@@ -198,7 +198,7 @@ async function renameGroup(req, res) {
     const groupId = await requireAdmin(req, res);
     if (!groupId) return;
     const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
-    if (!name || name.length > 100) return res.status(400).json({ error: 'Group nu naam lakho (100 akshar sudhi)' });
+    if (!name || name.length > 100) return res.status(400).json({ error: 'Enter a group name (up to 100 characters)' });
     await db.query('UPDATE chat_groups SET name = ? WHERE id = ?', [name, groupId]);
     await notifyGroup(req, groupId);
     res.json({ ok: true });
@@ -216,7 +216,7 @@ async function setGroupAvatar(req, res) {
       return;
     }
     const url = req.file ? `/uploads/${req.file.filename}` : null;
-    if (req.method === 'POST' && !url) return res.status(400).json({ error: 'Photo pasand karo' });
+    if (req.method === 'POST' && !url) return res.status(400).json({ error: 'Select a photo' });
     await db.query('UPDATE chat_groups SET avatar_url = ? WHERE id = ?', [url, groupId]);
     await notifyGroup(req, groupId);
     res.json({ avatar_url: url });
@@ -232,9 +232,9 @@ async function addMembers(req, res) {
     if (!groupId) return;
     const ids = Array.isArray(req.body?.member_ids) ? [...new Set(req.body.member_ids.map(Number))] : [];
     const valid = ids.filter((id) => Number.isInteger(id));
-    if (!valid.length) return res.status(400).json({ error: 'Member pasand karo' });
+    if (!valid.length) return res.status(400).json({ error: 'Select members' });
     const [found] = await db.query('SELECT id FROM users WHERE id IN (?)', [valid]);
-    if (!found.length) return res.status(400).json({ error: 'Koi user malyo nahi' });
+    if (!found.length) return res.status(400).json({ error: 'No users found' });
 
     await db.query('INSERT IGNORE INTO group_members (group_id, user_id, role) VALUES ?', [
       found.map((u) => [groupId, u.id, 'member']),
@@ -254,9 +254,9 @@ async function removeMember(req, res) {
     const groupId = await requireAdmin(req, res);
     if (!groupId) return;
     const userId = Number(req.params.userId);
-    if (userId === req.user.id) return res.status(400).json({ error: 'Potane kadhva "Group chhodo" vaparo' });
+    if (userId === req.user.id) return res.status(400).json({ error: 'Use "Exit group" to remove yourself' });
     const [result] = await db.query('DELETE FROM group_members WHERE group_id = ? AND user_id = ?', [groupId, userId]);
-    if (!result.affectedRows) return res.status(404).json({ error: 'Aa user group ma nathi' });
+    if (!result.affectedRows) return res.status(404).json({ error: 'This user is not in the group' });
 
     getIo(req).in(`user_${userId}`).socketsLeave(`group_${groupId}`);
     await notifyGroup(req, groupId, [userId]);
@@ -275,10 +275,10 @@ async function setMemberRole(req, res) {
     const role = req.body?.role === 'admin' ? 'admin' : 'member';
     if (userId === req.user.id && role === 'member') {
       const [[admins]] = await db.query("SELECT COUNT(*) AS c FROM group_members WHERE group_id = ? AND role = 'admin'", [groupId]);
-      if (admins.c <= 1) return res.status(400).json({ error: 'Group ma ochha ma ochho ek admin joie' });
+      if (admins.c <= 1) return res.status(400).json({ error: 'A group needs at least one admin' });
     }
     const [result] = await db.query('UPDATE group_members SET role = ? WHERE group_id = ? AND user_id = ?', [role, groupId, userId]);
-    if (!result.affectedRows) return res.status(404).json({ error: 'Aa user group ma nathi' });
+    if (!result.affectedRows) return res.status(404).json({ error: 'This user is not in the group' });
     await notifyGroup(req, groupId);
     res.json({ ok: true });
   } catch (err) {

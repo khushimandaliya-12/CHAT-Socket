@@ -42,10 +42,10 @@ function registerGroupHandlers({ io, socket, me, checkFile }) {
     const done = (result) => typeof reply === 'function' && reply(result);
     try {
       const groupId = Number(group_id);
-      if (!Number.isInteger(groupId) || !(await isMember(groupId))) return done({ error: 'Tame aa group ma nathi' });
+      if (!Number.isInteger(groupId) || !(await isMember(groupId))) return done({ error: 'You are not in this group' });
       const cleanText = typeof text === 'string' ? text.trim() : '';
       const cleanFile = checkFile(file, me);
-      if (!cleanText && !cleanFile) return done({ error: 'Khali message' });
+      if (!cleanText && !cleanFile) return done({ error: 'Message is empty' });
       const replyToId = await cleanReplyId(reply_to_id, { groupId });
 
       const [result] = await db.query(
@@ -70,7 +70,7 @@ function registerGroupHandlers({ io, socket, me, checkFile }) {
       notifyMentions(groupId, msg).catch((err) => console.error('❌ Mention error:', err.message));
     } catch (err) {
       console.error('❌ Group message error:', err.message);
-      done({ error: 'Message save na thayo' });
+      done({ error: 'Message could not be sent' });
     }
   });
 

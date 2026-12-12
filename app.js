@@ -18,7 +18,7 @@ require('./config/db');
 
 // JWT_SECRET vagar token banavi ke check kari na shakay, etle server j chalu na karo
 if (!process.env.JWT_SECRET) {
-  throw new Error('.env ma JWT_SECRET nathi. .env.example joi ne umero.');
+  throw new Error('JWT_SECRET is missing in .env. Add it (see .env.example).');
 }
 
 var app = express();

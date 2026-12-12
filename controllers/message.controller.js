@@ -6,7 +6,7 @@ async function toggleStar(req, res) {
   try {
     const me = req.user.id;
     const message = await loadMessage(Number(req.params.id));
-    if (!(await canAccess(message, me)) || message.deleted_at) return res.status(404).json({ error: 'Message nathi' });
+    if (!(await canAccess(message, me)) || message.deleted_at) return res.status(404).json({ error: 'Message not found' });
 
     const [result] = await db.query('DELETE FROM message_stars WHERE user_id = ? AND message_id = ?', [me, message.id]);
     if (result.affectedRows) return res.json({ starred: false });
@@ -56,7 +56,7 @@ async function messageInfo(req, res) {
   try {
     const me = req.user.id;
     const message = await loadMessage(Number(req.params.id));
-    if (!message || message.sender_id !== me) return res.status(404).json({ error: 'Message nathi' });
+    if (!message || message.sender_id !== me) return res.status(404).json({ error: 'Message not found' });
 
     if (!message.group_id) {
       return res.json({

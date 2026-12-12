@@ -8,7 +8,7 @@ const SALT_ROUNDS = 10; // bcrypt ketlu mahenat kare. Vadhu = vadhu safe pan dhi
 function readBody(req) {
   const name = (req.body.name || '').trim();
   const password = req.body.password || '';
-  if (!name || !password) return { error: 'Naam ane password banne jaruri che' };
+  if (!name || !password) return { error: 'Name and password are required' };
   return { name, password };
 }
 
@@ -17,8 +17,8 @@ async function register(req, res) {
   try {
     const { name, password, error } = readBody(req);
     if (error) return res.status(400).json({ error });
-    if (name.length > 100) return res.status(400).json({ error: 'Naam 100 akshar thi lambu na hovu joie' });
-    if (password.length < 8) return res.status(400).json({ error: 'Password ochhama ochhu 8 akshar nu rakho' });
+    if (name.length > 100) return res.status(400).json({ error: 'Name must be 100 characters or less' });
+    if (password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
 
     // Plain password kyarey DB ma nahi. Fakt hash save karvano.
     const hash = await bcrypt.hash(password, SALT_ROUNDS);
@@ -34,7 +34,7 @@ async function register(req, res) {
       id = rows[0].id;
       await db.query('UPDATE users SET password_hash = ? WHERE id = ?', [hash, id]);
     } else {
-      return res.status(409).json({ error: 'Aa naam pehlethi vaparay che, biju naam rakho' });
+      return res.status(409).json({ error: 'This name is already taken, try another' });
     }
 
     const user = { id, name };
@@ -55,7 +55,7 @@ async function login(req, res) {
 
     // Naam khotu hoy ke password, banne ma EK j message. Kai khotu che e na kaho (koi naam guess na kari shake).
     const ok = row && row.password_hash && (await bcrypt.compare(password, row.password_hash));
-    if (!ok) return res.status(401).json({ error: 'Naam ke password khotu che' });
+    if (!ok) return res.status(401).json({ error: 'Wrong name or password' });
 
     const user = { id: row.id, name: row.name };
     res.json({ user, token: createToken(user) });
