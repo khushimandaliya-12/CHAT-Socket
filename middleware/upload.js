@@ -53,10 +53,32 @@ function uploadSingle(req, res, next) {
   });
 }
 
+// Profile / group photo: fakt photo (jpg, png, gif, webp), 5 MB sudhi
+const IMAGE_EXT = ['.jpg', '.jpeg', '.png', '.gif', '.webp'];
+const imageUpload = multer({
+  storage,
+  limits: { fileSize: 5 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase();
+    if (IMAGE_EXT.includes(ext) && file.mimetype.startsWith('image/')) return cb(null, true);
+    const err = new Error('Fakt photo (jpg, png, gif, webp) chale');
+    err.status = 400;
+    cb(err);
+  },
+});
+
+function uploadImage(req, res, next) {
+  imageUpload.single('file')(req, res, (err) => {
+    if (!err) return next();
+    if (err.code === 'LIMIT_FILE_SIZE') return res.status(400).json({ error: 'Photo 5 MB thi moto na chale' });
+    res.status(err.status || 400).json({ error: err.message });
+  });
+}
+
 // "/uploads/<naam>" mathi naam kadho. Khoto format hoy (jem ke "../" thi bija folder ma javu) to null.
 function storedName(fileUrl) {
   const match = typeof fileUrl === 'string' && fileUrl.match(/^\/uploads\/([\w-]+\.[a-z0-9]+)$/);
   return match ? match[1] : null;
 }
 
-module.exports = { uploadSingle, UPLOAD_DIR, storedName };
+module.exports = { uploadSingle, uploadImage, UPLOAD_DIR, storedName };

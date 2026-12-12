@@ -5,12 +5,15 @@ const { loadMessages } = require('../utils/messages');
 //   last_seen     = chhelle kyare online hato
 //   last_message  = mara ane ena vacche no chhello message (sidebar ma preview + tick mate)
 //   unread_count  = ene mane mokalela, me haju na joyela message
+//   avatar_url, about = profile; blocked = me ene block karyo che?; muted / archived = mari chat setting
 // Jena sathe chhelli vaat thai e sauthi upar (WhatsApp jevu).
 async function listUsers(req, res) {
   try {
     const me = req.user.id;
     const [rows] = await db.query(
-      `SELECT u.id, u.name, u.last_seen,
+      `SELECT u.id, u.name, u.avatar_url, u.about, u.last_seen,
+              EXISTS(SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = u.id) AS blocked,
+              COALESCE(cs.muted, 0) AS muted, COALESCE(cs.archived, 0) AS archived,
               m.id AS m_id, m.sender_id AS m_sender_id, m.text AS m_text,
               m.file_name AS m_file_name, m.file_type AS m_file_type,
               m.delivered_at AS m_delivered_at, m.seen_at AS m_seen_at, m.created_at AS m_created_at,
@@ -18,6 +21,7 @@ async function listUsers(req, res) {
               (SELECT COUNT(*) FROM messages
                 WHERE sender_id = u.id AND receiver_id = ? AND seen_at IS NULL) AS unread_count
        FROM users u
+       LEFT JOIN chat_settings cs ON cs.user_id = ? AND cs.chat_type = 'user' AND cs.chat_id = u.id
        LEFT JOIN messages m ON m.id = (
          SELECT id FROM messages
          WHERE (sender_id = ? AND receiver_id = u.id) OR (sender_id = u.id AND receiver_id = ?)
@@ -25,14 +29,19 @@ async function listUsers(req, res) {
        )
        WHERE u.id <> ?
        ORDER BY m.created_at IS NULL, m.created_at DESC, u.name`,
-      [me, me, me, me]
+      [me, me, me, me, me, me]
     );
 
     res.json(
       rows.map((r) => ({
         id: r.id,
         name: r.name,
+        avatar_url: r.avatar_url,
+        about: r.about,
         last_seen: r.last_seen,
+        blocked: Boolean(r.blocked),
+        muted: Boolean(r.muted),
+        archived: Boolean(r.archived),
         unread_count: Number(r.unread_count) || 0,
         last_message: r.m_id
           ? {
@@ -73,4 +82,59 @@ async function getMessages(req, res) {
   }
 }
 
-module.exports = { listUsers, getMessages };
+// Badha online users ne kaho ke user list (naam / photo / about) fari lave
+const notifyUsersChanged = (req) => req.app.get('io').emit('users_changed');
+
+// GET /users/me -> mari profile
+async function getMe(req, res) {
+  try {
+    const [[me]] = await db.query('SELECT id, name, avatar_url, about FROM users WHERE id = ?', [req.user.id]);
+    res.json(me);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+}
+
+// PATCH /users/me { about } -> "about" badlo (200 akshar sudhi)
+async function updateMe(req, res) {
+  try {
+    const about = typeof req.body?.about === 'string' ? req.body.about.trim().slice(0, 200) : null;
+    await db.query('UPDATE users SET about = ? WHERE id = ?', [about || null, req.user.id]);
+    notifyUsersChanged(req);
+    getMe(req, res);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+}
+
+// POST /users/me/avatar (form-data "file") -> profile photo badlo. DELETE /users/me/avatar -> kadho
+async function setAvatar(req, res) {
+  try {
+    const url = req.file ? `/uploads/${req.file.filename}` : null;
+    if (req.method === 'POST' && !url) return res.status(400).json({ error: 'Photo pasand karo' });
+    await db.query('UPDATE users SET avatar_url = ? WHERE id = ?', [url, req.user.id]);
+    notifyUsersChanged(req);
+    getMe(req, res);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+}
+
+// POST /users/:id/block ane DELETE /users/:id/block
+async function setBlock(req, res) {
+  try {
+    const me = req.user.id;
+    const other = Number(req.params.id);
+    if (!Number.isInteger(other) || other === me) return res.status(400).json({ error: 'Khoto user' });
+    if (req.method === 'POST') {
+      await db.query('INSERT IGNORE INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)', [me, other]);
+    } else {
+      await db.query('DELETE FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?', [me, other]);
+    }
+    res.json({ blocked: req.method === 'POST' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+}
+
+module.exports = { listUsers, getMessages, getMe, updateMe, setAvatar, setBlock };

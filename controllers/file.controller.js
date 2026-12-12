@@ -25,10 +25,22 @@ async function serveFile(req, res) {
       [`/uploads/${name}`, me, me, me]
     );
     const isUploader = name.startsWith(`${me}-`);
-    if (!rows.length && !isUploader) return res.status(403).json({ error: 'Aa file jova no adhikar nathi' });
+    // (d) koi user ni profile photo (login hoy e badha joi shake), (e) mara group ni photo
+    let isAvatar = false;
+    if (!rows.length && !isUploader) {
+      const [avatars] = await db.query(
+        `SELECT 1 FROM users WHERE avatar_url = ?
+         UNION SELECT 1 FROM chat_groups g JOIN group_members gm ON gm.group_id = g.id
+               WHERE g.avatar_url = ? AND gm.user_id = ?
+         LIMIT 1`,
+        [`/uploads/${name}`, `/uploads/${name}`, me]
+      );
+      isAvatar = avatars.length > 0;
+    }
+    if (!rows.length && !isUploader && !isAvatar) return res.status(403).json({ error: 'Aa file jova no adhikar nathi' });
 
     const originalName = rows[0]?.file_name || name;
-    const type = rows[0]?.file_type || '';
+    const type = rows[0]?.file_type || (isAvatar ? 'image/' : '');
     res.set('X-Content-Type-Options', 'nosniff'); // browser file no type badli ne (jem ke HTML) na chalave
     res.set('Cache-Control', 'private, max-age=86400'); // ek divas browser ma cache, bija mate nahi
     if (INLINE_TYPES.test(type)) {

@@ -3,19 +3,33 @@ const db = require('../config/db').promise();
 // Message ne browser ma mokalva layak banavo. Badhe (history, navo message, edit...) aa j vaparvanu,
 // jethi dar jagya e message no "aakar" ek sarkho rahe:
 //   sender_name, reply_to { id, sender_id, sender_name, text, file_name, file_type, deleted },
-//   reactions [{ user_id, emoji }], forwarded (true/false)
+//   reactions [{ user_id, emoji }], forwarded (true/false), pinned_at/pinned_by,
+//   link_preview { url, title, description, image, site }, starred (fakt history ma, "mane" mate)
 // "Badha mate delete" thayelo hoy to text/file/reactions kadhi nakho.
 
-const BASE_SELECT = `
-  SELECT m.id, m.sender_id, u.name AS sender_name, m.receiver_id, m.group_id, m.text,
+// starred = true hoy to "?" (user id) mate star column umeray
+const selectSql = (starred) => `
+  SELECT ${starred ? 'EXISTS(SELECT 1 FROM message_stars s WHERE s.message_id = m.id AND s.user_id = ?) AS starred,' : ''}
+         m.id, m.sender_id, u.name AS sender_name, m.receiver_id, m.group_id, m.text,
          m.file_url, m.file_name, m.file_type, m.file_size, m.forwarded,
          m.delivered_at, m.seen_at, m.edited_at, m.deleted_at, m.created_at,
+         m.pinned_at, m.pinned_by, m.link_preview,
          r.id AS r_id, r.sender_id AS r_sender_id, ru.name AS r_sender_name, r.text AS r_text,
          r.file_name AS r_file_name, r.file_type AS r_file_type, r.deleted_at AS r_deleted_at
   FROM messages m
   JOIN users u ON u.id = m.sender_id
   LEFT JOIN messages r ON r.id = m.reply_to_id
   LEFT JOIN users ru ON ru.id = r.sender_id`;
+
+// link_preview DB ma JSON lakhan tarike che
+function parsePreview(raw) {
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
 
 function shape(row, reactions) {
   const deleted = Boolean(row.deleted_at);
@@ -36,6 +50,10 @@ function shape(row, reactions) {
     edited_at: row.edited_at,
     deleted_at: row.deleted_at,
     created_at: row.created_at,
+    pinned_at: deleted ? null : row.pinned_at,
+    pinned_by: deleted ? null : row.pinned_by,
+    link_preview: deleted ? null : parsePreview(row.link_preview),
+    starred: Boolean(row.starred),
     reply_to:
       row.r_id && !deleted
         ? {
@@ -67,11 +85,11 @@ async function reactionsFor(ids) {
 // where = "m.group_id = ?" jevu, me = je user mate (eno "mara mate delete" vala na aave)
 async function loadMessages(where, params, me) {
   const [rows] = await db.query(
-    `${BASE_SELECT}
+    `${selectSql(true)}
      WHERE (${where})
        AND m.id NOT IN (SELECT message_id FROM message_hidden WHERE user_id = ?)
      ORDER BY m.created_at, m.id`,
-    [...params, me]
+    [me, ...params, me]
   );
   const reactions = await reactionsFor(rows.map((r) => r.id));
   return rows.map((r) => shape(r, reactions[r.id] || []));
@@ -79,7 +97,7 @@ async function loadMessages(where, params, me) {
 
 // Ek message (badha mate same, etle hidden check nathi)
 async function loadMessage(id) {
-  const [rows] = await db.query(`${BASE_SELECT} WHERE m.id = ?`, [id]);
+  const [rows] = await db.query(`${selectSql(false)} WHERE m.id = ?`, [id]);
   if (!rows.length) return null;
   const reactions = await reactionsFor([id]);
   return shape(rows[0], reactions[id] || []);
@@ -105,4 +123,13 @@ function roomsOf(message) {
     : [`user_${message.sender_id}`, `user_${message.receiver_id}`];
 }
 
-module.exports = { loadMessages, loadMessage, canAccess, roomsOf };
+// Banne mathi koi e bija ne block karyo che? (private message / typing / forward rokva)
+async function isBlocked(userA, userB) {
+  const [rows] = await db.query(
+    'SELECT 1 FROM user_blocks WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?) LIMIT 1',
+    [userA, userB, userB, userA]
+  );
+  return rows.length > 0;
+}
+
+module.exports = { loadMessages, loadMessage, canAccess, roomsOf, isBlocked };

@@ -11,6 +11,8 @@ var authRouter = require('./routes/auth.routes');
 var userRouter = require('./routes/user.routes');
 var fileRouter = require('./routes/file.routes');
 var groupRouter = require('./routes/group.routes');
+var messageRouter = require('./routes/message.routes');
+var chatRouter = require('./routes/chat.routes');
 var { allowedOrigins } = require('./config/cors');
 require('./config/db');
 
@@ -25,7 +27,7 @@ var app = express();
 app.set('views', path.join(__dirname, 'views'));
 app.set('view engine', 'jade');
 
-app.use(cors({ origin: allowedOrigins })); // React ne API vaparva allow karo (.env ma CLIENT_URL)
+app.use(cors({ origin: allowedOrigins })); // React ne API vaparva allow karo (koi pan URL, config/cors.js)
 // Log ma URL batave, pan "?token=..." chhupavi ne (token log ma na javu joie)
 logger.token('url', (req) => req.originalUrl.replace(/([?&]token=)[^&]+/, '$1***'));
 app.use(logger('dev'));
@@ -39,6 +41,8 @@ app.use('/auth', authRouter);   // register + login (token vagar)
 app.use('/users', userRouter); // aa badha routes ne token joie
 app.use('/uploads', fileRouter); // chat ni file: token + permission check pachhi j male
 app.use('/groups', groupRouter); // group chat (login jaruri)
+app.use('/messages', messageRouter); // star, message info
+app.use('/chats', chatRouter); // mute / archive
 
 // catch 404 and forward to error handler
 app.use(function(req, res, next) {

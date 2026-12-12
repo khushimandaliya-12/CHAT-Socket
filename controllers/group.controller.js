@@ -1,3 +1,4 @@
+const fs = require('fs');
 const db = require('../config/db').promise();
 const { loadMessages } = require('../utils/messages');
 
@@ -20,7 +21,8 @@ async function listGroups(req, res) {
   try {
     const me = req.user.id;
     const [rows] = await db.query(
-      `SELECT g.id, g.name, g.created_by, gm.role,
+      `SELECT g.id, g.name, g.avatar_url, g.created_by, gm.role,
+              COALESCE(cs.muted, 0) AS muted, COALESCE(cs.archived, 0) AS archived,
               (SELECT COUNT(*) FROM group_members WHERE group_id = g.id) AS member_count,
               (SELECT MIN(COALESCE(last_read_message_id, 0)) FROM group_members
                 WHERE group_id = g.id AND user_id <> ?) AS others_min_read,
@@ -31,6 +33,7 @@ async function listGroups(req, res) {
               m.deleted_at AS m_deleted_at
        FROM group_members gm
        JOIN chat_groups g ON g.id = gm.group_id
+       LEFT JOIN chat_settings cs ON cs.user_id = gm.user_id AND cs.chat_type = 'group' AND cs.chat_id = g.id
        LEFT JOIN messages m ON m.id = (SELECT MAX(id) FROM messages WHERE group_id = g.id)
        LEFT JOIN users su ON su.id = m.sender_id
        WHERE gm.user_id = ?
@@ -42,6 +45,9 @@ async function listGroups(req, res) {
       rows.map((r) => ({
         id: r.id,
         name: r.name,
+        avatar_url: r.avatar_url,
+        muted: Boolean(r.muted),
+        archived: Boolean(r.archived),
         created_by: r.created_by,
         role: r.role,
         member_count: Number(r.member_count),
@@ -115,7 +121,7 @@ async function getGroupMessages(req, res) {
 
     const messages = await loadMessages('m.group_id = ?', [groupId], me);
     const [members] = await db.query(
-      `SELECT u.id, u.name, gm.role, gm.last_read_message_id
+      `SELECT u.id, u.name, u.avatar_url, gm.role, gm.last_read_message_id
        FROM group_members gm JOIN users u ON u.id = gm.user_id
        WHERE gm.group_id = ?
        ORDER BY gm.role = 'admin' DESC, u.name`,
@@ -162,4 +168,133 @@ async function leaveGroup(req, res) {
   }
 }
 
-module.exports = { listGroups, createGroup, getGroupMessages, leaveGroup, getMembership };
+// ---------- Admin na kaam ----------
+// Admin che? nahi to 403
+async function requireAdmin(req, res) {
+  const groupId = Number(req.params.id);
+  const membership = await getMembership(groupId, req.user.id);
+  if (!membership) {
+    res.status(403).json({ error: 'Tame aa group ma nathi' });
+    return null;
+  }
+  if (membership.role !== 'admin') {
+    res.status(403).json({ error: 'Fakt admin j aa kari shake' });
+    return null;
+  }
+  return groupId;
+}
+
+// Group na badha members ne kaho: list / members fari lavo
+async function notifyGroup(req, groupId, extraUserIds = []) {
+  const io = getIo(req);
+  const [rows] = await db.query('SELECT user_id FROM group_members WHERE group_id = ?', [groupId]);
+  for (const id of new Set([...rows.map((r) => r.user_id), ...extraUserIds])) io.to(`user_${id}`).emit('groups_changed');
+  io.to(`group_${groupId}`).emit('group_members_changed', { group_id: groupId });
+}
+
+// PATCH /groups/:id { name } -> naam badlo (admin)
+async function renameGroup(req, res) {
+  try {
+    const groupId = await requireAdmin(req, res);
+    if (!groupId) return;
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+    if (!name || name.length > 100) return res.status(400).json({ error: 'Group nu naam lakho (100 akshar sudhi)' });
+    await db.query('UPDATE chat_groups SET name = ? WHERE id = ?', [name, groupId]);
+    await notifyGroup(req, groupId);
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+}
+
+// POST /groups/:id/avatar (form-data "file") -> group photo (admin). DELETE -> kadho
+async function setGroupAvatar(req, res) {
+  try {
+    const groupId = await requireAdmin(req, res);
+    if (!groupId) {
+      if (req.file) fs.unlink(req.file.path, () => {}); // admin nathi -> upload thayeli photo kadhi nakho
+      return;
+    }
+    const url = req.file ? `/uploads/${req.file.filename}` : null;
+    if (req.method === 'POST' && !url) return res.status(400).json({ error: 'Photo pasand karo' });
+    await db.query('UPDATE chat_groups SET avatar_url = ? WHERE id = ?', [url, groupId]);
+    await notifyGroup(req, groupId);
+    res.json({ avatar_url: url });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+}
+
+// POST /groups/:id/members { member_ids: [..] } -> member umero (admin)
+async function addMembers(req, res) {
+  try {
+    const groupId = await requireAdmin(req, res);
+    if (!groupId) return;
+    const ids = Array.isArray(req.body?.member_ids) ? [...new Set(req.body.member_ids.map(Number))] : [];
+    const valid = ids.filter((id) => Number.isInteger(id));
+    if (!valid.length) return res.status(400).json({ error: 'Member pasand karo' });
+    const [found] = await db.query('SELECT id FROM users WHERE id IN (?)', [valid]);
+    if (!found.length) return res.status(400).json({ error: 'Koi user malyo nahi' });
+
+    await db.query('INSERT IGNORE INTO group_members (group_id, user_id, role) VALUES ?', [
+      found.map((u) => [groupId, u.id, 'member']),
+    ]);
+    const io = getIo(req);
+    for (const u of found) io.in(`user_${u.id}`).socketsJoin(`group_${groupId}`);
+    await notifyGroup(req, groupId);
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+}
+
+// DELETE /groups/:id/members/:userId -> member kadho (admin, potane nahi - e mate "leave")
+async function removeMember(req, res) {
+  try {
+    const groupId = await requireAdmin(req, res);
+    if (!groupId) return;
+    const userId = Number(req.params.userId);
+    if (userId === req.user.id) return res.status(400).json({ error: 'Potane kadhva "Group chhodo" vaparo' });
+    const [result] = await db.query('DELETE FROM group_members WHERE group_id = ? AND user_id = ?', [groupId, userId]);
+    if (!result.affectedRows) return res.status(404).json({ error: 'Aa user group ma nathi' });
+
+    getIo(req).in(`user_${userId}`).socketsLeave(`group_${groupId}`);
+    await notifyGroup(req, groupId, [userId]);
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+}
+
+// PATCH /groups/:id/members/:userId { role: 'admin' | 'member' } -> admin banavo / hatavo (admin)
+async function setMemberRole(req, res) {
+  try {
+    const groupId = await requireAdmin(req, res);
+    if (!groupId) return;
+    const userId = Number(req.params.userId);
+    const role = req.body?.role === 'admin' ? 'admin' : 'member';
+    if (userId === req.user.id && role === 'member') {
+      const [[admins]] = await db.query("SELECT COUNT(*) AS c FROM group_members WHERE group_id = ? AND role = 'admin'", [groupId]);
+      if (admins.c <= 1) return res.status(400).json({ error: 'Group ma ochha ma ochho ek admin joie' });
+    }
+    const [result] = await db.query('UPDATE group_members SET role = ? WHERE group_id = ? AND user_id = ?', [role, groupId, userId]);
+    if (!result.affectedRows) return res.status(404).json({ error: 'Aa user group ma nathi' });
+    await notifyGroup(req, groupId);
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+}
+
+module.exports = {
+  listGroups,
+  createGroup,
+  getGroupMessages,
+  leaveGroup,
+  getMembership,
+  renameGroup,
+  setGroupAvatar,
+  addMembers,
+  removeMember,
+  setMemberRole,
+};

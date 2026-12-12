@@ -6,8 +6,8 @@ const path = require('path');
 const { UPLOAD_DIR, storedName } = require('../middleware/upload');
 const { allowedOrigins } = require('../config/cors');
 const registerGroupHandlers = require('./groupHandlers');
-const { registerMessageActions, cleanReplyId } = require('./messageActions');
-const { loadMessage } = require('../utils/messages');
+const { registerMessageActions, cleanReplyId, attachLinkPreview } = require('./messageActions');
+const { loadMessage, isBlocked } = require('../utils/messages');
 
 // ---------- ONLINE TRACKING ----------
 // Online kon che e server na sacha socket "room" mathi ganiye (user_5 room ma ketla tab khula che).
@@ -90,7 +90,7 @@ function initSocket(server) {
 
   const io = new Server(server, {
     cors: {
-      origin: allowedOrigins, // React app aa URL o par chale che (.env ma CLIENT_URL)
+      origin: allowedOrigins, // koi pan URL thi connect thay (config/cors.js)
     },
   });
 
@@ -132,16 +132,28 @@ function initSocket(server) {
     // Offline hato tyare aavela message have pahonchi gaya (✓ -> ✓✓)
     deliverPending(me).catch((err) => console.error('❌ Deliver error:', err.message));
 
-    // 2) Private message: { receiver_id, text, file?, reply_to_id? }
+    // Health check: React "tu jive che?" puchhe, javab aapo (mrut connection pakadva)
+    socket.on('health', (reply) => typeof reply === 'function' && reply({ ok: true }));
+
+    // 2) Private message: { receiver_id, text, file?, reply_to_id?, client_id? }, reply(ack)
+    //    client_id = browser e banavelu kamchalau id: e j message pacho aave tyare browser oolkhi shake
+    //    reply = "malyu" no javab ({ ok, id } athva { error }); na aave to browser fari jode
     //    file = /users/upload no javab { file_url, file_name, file_type, file_size }
     //    sender_id browser thi nahi levano, nahi to koi bija na naam thi message mokli shake.
-    socket.on('private_message', async ({ receiver_id, text, file, reply_to_id } = {}) => {
+    socket.on('private_message', async ({ receiver_id, text, file, reply_to_id, client_id } = {}, reply) => {
+      const done = (result) => typeof reply === 'function' && reply(result);
       try {
         const receiverId = Number(receiver_id);
-        if (!Number.isInteger(receiverId)) return;
+        if (!Number.isInteger(receiverId)) return done({ error: 'Khoto user' });
+        // Block hoy (koi pan baju thi) to message nahi jaay; mokalnar ne khabar aapo
+        if (await isBlocked(me, receiverId)) {
+          const error = 'Aa user sathe message mokli shakatu nathi (block che)';
+          socket.emit('message_error', { error });
+          return done({ error });
+        }
         const cleanText = typeof text === 'string' ? text.trim() : '';
         const cleanFile = checkFile(file, me);
-        if (!cleanText && !cleanFile) return; // text ke file, ek to joie j
+        if (!cleanText && !cleanFile) return done({ error: 'Khali message' }); // text ke file, ek to joie j
         const replyToId = await cleanReplyId(reply_to_id, { me, otherId: receiverId });
 
         // Samne valo atyare online hoy to message turant pahonchi jaay (✓✓), nahi to fakt ✓
@@ -166,9 +178,14 @@ function initSocket(server) {
         const msg = await loadMessage(result.insertId); // reply/reactions sathe, badhe ek sarkho aakar
 
         // pachhi FAKT sender ane receiver na room ma mokalo (badha ne nahi!)
-        io.to(`user_${receiverId}`).to(`user_${me}`).emit('receive_message', msg);
+        // mokalnar na badha tab ne client_id sathe (kamchalau message badlva), samne vala ne vagar
+        io.to(`user_${receiverId}`).except(`user_${me}`).emit('receive_message', msg);
+        io.to(`user_${me}`).emit('receive_message', { ...msg, client_id: client_id || null });
+        attachLinkPreview(io, msg); // link hoy to preview pachhi aave
+        done({ ok: true, id: msg.id });
       } catch (err) {
         console.error('❌ Message save error:', err.message);
+        done({ error: 'Message save na thayo' });
       }
     });
 
@@ -196,9 +213,9 @@ function initSocket(server) {
 
     // 4) Typing: { receiver_id, typing: true/false }
     //    Fakt samne vala na room ma mokalo. "Kon type kare che" token mathi (me), browser thi nahi.
-    socket.on('typing', ({ receiver_id, typing } = {}) => {
+    socket.on('typing', async ({ receiver_id, typing } = {}) => {
       const receiverId = Number(receiver_id);
-      if (!Number.isInteger(receiverId)) return;
+      if (!Number.isInteger(receiverId) || (await isBlocked(me, receiverId))) return;
       io.to(`user_${receiverId}`).emit('typing', { user_id: me, typing: Boolean(typing) });
     });
 

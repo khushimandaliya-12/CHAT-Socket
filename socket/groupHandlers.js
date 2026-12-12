@@ -1,6 +1,6 @@
 const db = require('../config/db').promise();
 const { loadMessage } = require('../utils/messages');
-const { cleanReplyId } = require('./messageActions');
+const { cleanReplyId, attachLinkPreview } = require('./messageActions');
 
 // Group chat na socket event. socket/index.js dar navi connection par aa function bolave.
 //   io, socket = socket.io, me = token mathi user id, checkFile = file details check karva
@@ -18,14 +18,34 @@ function registerGroupHandlers({ io, socket, me, checkFile }) {
     .then(([rows]) => rows.forEach((r) => socket.join(room(r.group_id))))
     .catch((err) => console.error('❌ Group join error:', err.message));
 
-  // 2) Group message: { group_id, text, file?, reply_to_id? }
-  socket.on('group_message', async ({ group_id, text, file, reply_to_id } = {}) => {
+  // @naam thi jemne bolavya e members ne khas "mentioned" event (mute hoy to pan notification aave)
+  const notifyMentions = async (groupId, msg) => {
+    if (!msg.text || !msg.text.includes('@')) return;
+    const [members] = await db.query(
+      `SELECT u.id, u.name, g.name AS group_name FROM group_members gm
+       JOIN users u ON u.id = gm.user_id JOIN chat_groups g ON g.id = gm.group_id
+       WHERE gm.group_id = ? AND gm.user_id <> ?`,
+      [groupId, me]
+    );
+    const lower = msg.text.toLowerCase();
+    for (const m of members) {
+      // "@nir" pachhi akshar/ank na hoy (etle "@nirav" ma "nir" na gannay)
+      const re = new RegExp(`@${m.name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}_])`, 'u');
+      if (re.test(lower)) {
+        io.to(`user_${m.id}`).emit('mentioned', { group_id: groupId, group_name: m.group_name, message: msg });
+      }
+    }
+  };
+
+  // 2) Group message: { group_id, text, file?, reply_to_id?, client_id? }, reply(ack) - private jevu j
+  socket.on('group_message', async ({ group_id, text, file, reply_to_id, client_id } = {}, reply) => {
+    const done = (result) => typeof reply === 'function' && reply(result);
     try {
       const groupId = Number(group_id);
-      if (!Number.isInteger(groupId) || !(await isMember(groupId))) return; // member nathi to mokli na shake
+      if (!Number.isInteger(groupId) || !(await isMember(groupId))) return done({ error: 'Tame aa group ma nathi' });
       const cleanText = typeof text === 'string' ? text.trim() : '';
       const cleanFile = checkFile(file, me);
-      if (!cleanText && !cleanFile) return;
+      if (!cleanText && !cleanFile) return done({ error: 'Khali message' });
       const replyToId = await cleanReplyId(reply_to_id, { groupId });
 
       const [result] = await db.query(
@@ -42,9 +62,15 @@ function registerGroupHandlers({ io, socket, me, checkFile }) {
           cleanFile?.file_size ?? null,
         ]
       );
-      io.to(room(groupId)).emit('receive_message', await loadMessage(result.insertId));
+      const msg = await loadMessage(result.insertId);
+      io.to(room(groupId)).except(`user_${me}`).emit('receive_message', msg);
+      io.to(`user_${me}`).emit('receive_message', { ...msg, client_id: client_id || null });
+      done({ ok: true, id: msg.id });
+      attachLinkPreview(io, msg);
+      notifyMentions(groupId, msg).catch((err) => console.error('❌ Mention error:', err.message));
     } catch (err) {
       console.error('❌ Group message error:', err.message);
+      done({ error: 'Message save na thayo' });
     }
   });
 
@@ -56,6 +82,14 @@ function registerGroupHandlers({ io, socket, me, checkFile }) {
       if (!Number.isInteger(groupId)) return;
       const [[last]] = await db.query('SELECT MAX(id) AS id FROM messages WHERE group_id = ?', [groupId]);
       if (!last?.id) return;
+      // Message info mate: bija na je message haju na vanchya hoy e badha "vanchya" tarike nondho (samay sathe)
+      await db.query(
+        `INSERT IGNORE INTO message_reads (message_id, user_id)
+         SELECT m.id, ? FROM messages m
+         JOIN group_members gm ON gm.group_id = m.group_id AND gm.user_id = ?
+         WHERE m.group_id = ? AND m.sender_id <> ? AND m.id > COALESCE(gm.last_read_message_id, 0)`,
+        [me, me, groupId, me]
+      );
       const [result] = await db.query(
         `UPDATE group_members SET last_read_message_id = ?
          WHERE group_id = ? AND user_id = ? AND (last_read_message_id IS NULL OR last_read_message_id < ?)`,

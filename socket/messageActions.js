@@ -1,12 +1,25 @@
 const fs = require('fs');
 const path = require('path');
 const db = require('../config/db').promise();
-const { loadMessage, canAccess, roomsOf } = require('../utils/messages');
+const { loadMessage, canAccess, roomsOf, isBlocked } = require('../utils/messages');
+const { getLinkPreview, firstUrl } = require('../utils/linkPreview');
 const { UPLOAD_DIR, storedName } = require('../middleware/upload');
 
 // Potano message ketla minute sudhi edit thay (.env ma MESSAGE_EDIT_MINUTES). 0 = hammesha edit thay.
 const EDIT_MINUTES = Math.max(Number(process.env.MESSAGE_EDIT_MINUTES ?? 0) || 0, 0);
 const MAX_FORWARD_TARGETS = 10;
+
+// Message ma link hoy to preview lavi ne DB ma save karo ane badha ne mokalo (message pehla j jaay, preview pachhi)
+function attachLinkPreview(io, message) {
+  if (!message?.text || !firstUrl(message.text)) return;
+  getLinkPreview(message.text)
+    .then(async (preview) => {
+      if (!preview) return;
+      await db.query('UPDATE messages SET link_preview = ? WHERE id = ?', [JSON.stringify(preview), message.id]);
+      io.to(roomsOf(message)).emit('message_updated', { id: message.id, link_preview: preview });
+    })
+    .catch((err) => console.error('❌ Link preview error:', err.message));
+}
 
 // Reply kareli message aa j chat no hovo joie (biji chat no message quote na thay)
 function isSameChat(target, { groupId, me, otherId }) {
@@ -145,6 +158,19 @@ function registerMessageActions({ io, socket, me, tabCount }) {
     }
   });
 
+  // 5) Pin: { message_id, pinned: true/false } -> chat ma koi pan member pin/unpin kari shake
+  socket.on('pin_message', async ({ message_id, pinned } = {}) => {
+    try {
+      const message = await load(message_id);
+      if (!message || message.deleted_at) return;
+      const pinnedAt = pinned ? new Date() : null;
+      await db.query('UPDATE messages SET pinned_at = ?, pinned_by = ? WHERE id = ?', [pinnedAt, pinned ? me : null, message.id]);
+      broadcastUpdate(message, { pinned_at: pinnedAt, pinned_by: pinned ? me : null });
+    } catch (err) {
+      console.error('❌ Pin error:', err.message);
+    }
+  });
+
   // 4) Forward: { message_id, targets: [{ type: 'user' | 'group', id }] }
   //    Server pote copy banave (file sathe). Browser bija ni file no link muki na shake.
   socket.on('forward_message', async ({ message_id, targets } = {}, reply) => {
@@ -165,7 +191,7 @@ function registerMessageActions({ io, socket, me, tabCount }) {
           if (!rows.length) continue; // member nathi
         } else {
           const [rows] = await db.query('SELECT 1 FROM users WHERE id = ?', [id]);
-          if (!rows.length || id === me) continue;
+          if (!rows.length || id === me || (await isBlocked(me, id))) continue; // block hoy to nahi
         }
 
         const deliveredAt = !isGroup && tabCount(id) > 0 ? new Date() : null;
@@ -186,6 +212,7 @@ function registerMessageActions({ io, socket, me, tabCount }) {
         );
         const copy = await loadMessage(result.insertId);
         io.to(roomsOf(copy)).emit('receive_message', copy);
+        if (copy.text && !copy.link_preview) attachLinkPreview(io, copy);
         sent += 1;
       }
       done({ ok: true, sent });
@@ -196,4 +223,4 @@ function registerMessageActions({ io, socket, me, tabCount }) {
   });
 }
 
-module.exports = { registerMessageActions, cleanReplyId };
+module.exports = { registerMessageActions, cleanReplyId, attachLinkPreview };
