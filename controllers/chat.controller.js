@@ -1,3 +1,4 @@
+const { serverError } = require('../utils/http');
 const db = require('../config/db').promise();
 
 // PUT /chats/:type/:id/settings { muted?, archived? } -> mari chat setting badlo
@@ -29,7 +30,7 @@ async function updateSettings(req, res) {
     );
     res.json({ muted, archived });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 }
 

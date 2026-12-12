@@ -1,3 +1,4 @@
+const { serverError } = require('../utils/http');
 const fs = require('fs');
 const path = require('path');
 const db = require('../config/db').promise();
@@ -18,7 +19,7 @@ async function listStickers(req, res) {
     );
     res.json(rows);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 }
 
@@ -38,7 +39,7 @@ async function addSticker(req, res) {
     res.status(201).json(row);
   } catch (err) {
     removeFile(req.file.filename);
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 }
 
@@ -62,7 +63,7 @@ async function deleteSticker(req, res) {
     if (!used.c) removeFile(storedName(sticker.file_url));
     res.json({ ok: true });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 }
 

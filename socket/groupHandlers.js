@@ -1,4 +1,5 @@
 const db = require('../config/db').promise();
+const { MAX_TEXT } = require('../utils/limits');
 const { loadMessage } = require('../utils/messages');
 const { checkMedia } = require('../utils/media');
 const { cleanReplyId, attachLinkPreview } = require('./messageActions');
@@ -45,6 +46,7 @@ function registerGroupHandlers({ io, socket, me, checkFile }) {
       const groupId = Number(group_id);
       if (!Number.isInteger(groupId) || !(await isMember(groupId))) return done({ error: 'You are not in this group' });
       const cleanText = typeof text === 'string' ? text.trim() : '';
+      if (cleanText.length > MAX_TEXT) return done({ error: `Message is too long (max ${MAX_TEXT} characters)` });
       const cleanFile = checkFile(file, me);
       const cleanMedia = await checkMedia(media, me);
       if (!cleanText && !cleanFile && !cleanMedia) {

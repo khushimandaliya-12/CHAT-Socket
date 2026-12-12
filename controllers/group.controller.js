@@ -1,3 +1,4 @@
+const { serverError } = require('../utils/http');
 const fs = require('fs');
 const db = require('../config/db').promise();
 const { loadMessages } = require('../utils/messages');
@@ -70,7 +71,7 @@ async function listGroups(req, res) {
       }))
     );
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 }
 
@@ -107,7 +108,7 @@ async function createGroup(req, res) {
     res.status(201).json({ id: groupId, name });
   } catch (err) {
     await conn.rollback().catch(() => {});
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   } finally {
     conn.release();
   }
@@ -130,7 +131,7 @@ async function getGroupMessages(req, res) {
     );
     res.json({ messages, members });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 }
 
@@ -165,7 +166,7 @@ async function leaveGroup(req, res) {
     io.to(`group_${groupId}`).emit('group_members_changed', { group_id: groupId });
     res.json({ ok: true });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 }
 
@@ -204,7 +205,7 @@ async function renameGroup(req, res) {
     await notifyGroup(req, groupId);
     res.json({ ok: true });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 }
 
@@ -222,7 +223,7 @@ async function setGroupAvatar(req, res) {
     await notifyGroup(req, groupId);
     res.json({ avatar_url: url });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 }
 
@@ -245,7 +246,7 @@ async function addMembers(req, res) {
     await notifyGroup(req, groupId);
     res.json({ ok: true });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 }
 
@@ -263,7 +264,7 @@ async function removeMember(req, res) {
     await notifyGroup(req, groupId, [userId]);
     res.json({ ok: true });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 }
 
@@ -283,7 +284,7 @@ async function setMemberRole(req, res) {
     await notifyGroup(req, groupId);
     res.json({ ok: true });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 }
 

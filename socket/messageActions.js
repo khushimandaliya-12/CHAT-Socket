@@ -1,3 +1,4 @@
+const { MAX_TEXT } = require('../utils/limits');
 const fs = require('fs');
 const path = require('path');
 const db = require('../config/db').promise();
@@ -96,6 +97,9 @@ function registerMessageActions({ io, socket, me, tabCount }) {
   socket.on('edit_message', async ({ message_id, text } = {}, reply) => {
     const done = (result) => typeof reply === 'function' && reply(result);
     try {
+      if (typeof text === 'string' && text.trim().length > MAX_TEXT) {
+        return done({ error: `Message is too long (max ${MAX_TEXT} characters)` });
+      }
       const message = await load(message_id);
       if (!message || message.sender_id !== me || message.deleted_at) return done({ error: 'This message can\'t be edited' });
       const age = Date.now() - new Date(message.created_at).getTime();

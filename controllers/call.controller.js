@@ -1,3 +1,4 @@
+const { serverError } = require('../utils/http');
 const db = require('../config/db').promise();
 
 // GET /calls -> mari call history (navi pehla, chhelli 200)
@@ -30,7 +31,7 @@ async function listCalls(req, res) {
       }))
     );
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 }
 
@@ -41,7 +42,7 @@ async function deleteCall(req, res) {
     if (!result.affectedRows) return res.status(404).json({ error: 'Call not found' });
     res.json({ ok: true });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 }
 
@@ -51,7 +52,7 @@ async function clearCalls(req, res) {
     const [result] = await db.query('DELETE FROM call_logs WHERE user_id = ?', [req.user.id]);
     res.json({ ok: true, deleted: result.affectedRows });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 }
 

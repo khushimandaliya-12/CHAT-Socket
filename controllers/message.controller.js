@@ -1,3 +1,4 @@
+const { serverError } = require('../utils/http');
 const db = require('../config/db').promise();
 const { loadMessage, canAccess } = require('../utils/messages');
 
@@ -13,7 +14,7 @@ async function toggleStar(req, res) {
     await db.query('INSERT INTO message_stars (user_id, message_id) VALUES (?, ?)', [me, message.id]);
     res.json({ starred: true });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 }
 
@@ -45,7 +46,7 @@ async function listStarred(req, res) {
       }))
     );
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 }
 
@@ -82,7 +83,7 @@ async function messageInfo(req, res) {
       unread: members.filter((m) => !m.read_at).map(({ id, name, avatar_url }) => ({ id, name, avatar_url })),
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 }
 

@@ -119,7 +119,19 @@ function registerCallHandlers({ io, socket, me, tabCount }) {
 
   // 3) WebRTC na technical sandesh (offer / answer / ice) - jem che tem aagal mokalo
   //    Group call ma data.group_id pan hoy, jethi browser jaane ke kaya call no sandesh che
-  socket.on('call:signal', ({ to, data } = {}) => sendTo(Number(to), 'call:signal', { data }));
+  //    SURAKSHA: fakt tyare j aagal mokalo jyare banne kharekhar EK J call ma hoy.
+  //    Nahi to bahar no koi "offer" mokli ne bija no awaaj/video chhupi ne sambhli shake.
+  socket.on('call:signal', ({ to, data } = {}) => {
+    const toId = Number(to);
+    if (!Number.isInteger(toId) || !data || typeof data !== 'object') return;
+    if (data.group_id) {
+      const room = groupCalls.get(Number(data.group_id));
+      if (!room?.participants.has(me) || !room.participants.has(toId)) return;
+    } else if (!directWith(toId)) {
+      return;
+    }
+    sendTo(toId, 'call:signal', { data });
+  });
 
   // ======================================================================
   //  GROUP CALL (mesh: dar vyakti bija dar vyakti sathe sidho jodaay)

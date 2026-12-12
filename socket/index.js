@@ -8,6 +8,8 @@ const { allowedOrigins } = require('../config/cors');
 const registerGroupHandlers = require('./groupHandlers');
 const { registerMessageActions, cleanReplyId, attachLinkPreview } = require('./messageActions');
 const registerCallHandlers = require('./callHandlers');
+const { socketRateLimit } = require('./rateLimit');
+const { MAX_TEXT } = require('../utils/limits');
 const { loadMessage, isBlocked } = require('../utils/messages');
 const { checkMedia } = require('../utils/media');
 
@@ -98,9 +100,13 @@ function initSocket(server) {
 
   // Connect thata PEHLA token check karo. Token khotu hoy to connection j nahi thay.
   // React aa rite mokle che: io(url, { auth: { token } })
-  io.use((socket, next) => {
+  //    SURAKSHA: token saacho hoy pan user DELETE thai gayo hoy (jem ke nir) to pan na jodo.
+  io.use(async (socket, next) => {
     try {
       socket.user = verifyToken(socket.handshake.auth?.token); // { id, name }
+      const [rows] = await db.query('SELECT token_version FROM users WHERE id = ?', [socket.user.id]);
+      if (!rows.length) return next(new Error('unauthorized'));
+      if ((socket.user.v || 0) !== rows[0].token_version) return next(new Error('unauthorized')); // password badlayo
       next();
     } catch {
       next(new Error('unauthorized'));
@@ -110,6 +116,7 @@ function initSocket(server) {
   // Jyare pan koi browser (React) socket thi connect thay, tyare aa function chale
   io.on('connection', (socket) => {
     const me = socket.user.id; // TOKEN mathi aavyu, browser badli na shake
+    socket.use(socketRateLimit(socket)); // SURAKSHA: spam (hajaro message/ring) sathe bachav
     console.log(`🟢 ${socket.user.name} connected:`, socket.id);
 
     // 1) Ene potana ROOM "user_5" ma mukko. Room = ek group.
@@ -155,6 +162,7 @@ function initSocket(server) {
           return done({ error });
         }
         const cleanText = typeof text === 'string' ? text.trim() : '';
+        if (cleanText.length > MAX_TEXT) return done({ error: `Message is too long (max ${MAX_TEXT} characters)` });
         const cleanFile = checkFile(file, me);
         const cleanMedia = await checkMedia(media, me);
         // text, file ke media (GIF/sticker), ek to joie j

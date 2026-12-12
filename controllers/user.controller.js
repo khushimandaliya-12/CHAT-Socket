@@ -1,3 +1,4 @@
+const { serverError } = require('../utils/http');
 const db = require('../config/db').promise(); // .promise() thi async/await vapri shakay
 const { loadMessages } = require('../utils/messages');
 
@@ -60,7 +61,7 @@ async function listUsers(req, res) {
       }))
     );
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 }
 
@@ -79,7 +80,7 @@ async function getMessages(req, res) {
     );
     res.json(rows);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 }
 
@@ -92,7 +93,7 @@ async function getMe(req, res) {
     const [[me]] = await db.query('SELECT id, name, avatar_url, about FROM users WHERE id = ?', [req.user.id]);
     res.json(me);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 }
 
@@ -104,7 +105,7 @@ async function updateMe(req, res) {
     notifyUsersChanged(req);
     getMe(req, res);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 }
 
@@ -117,7 +118,7 @@ async function setAvatar(req, res) {
     notifyUsersChanged(req);
     getMe(req, res);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 }
 
@@ -134,7 +135,7 @@ async function setBlock(req, res) {
     }
     res.json({ blocked: req.method === 'POST' });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 }
 

@@ -1,3 +1,4 @@
+const { serverError } = require('../utils/http');
 const fs = require('fs');
 const path = require('path');
 const db = require('../config/db').promise();
@@ -61,7 +62,7 @@ async function serveFile(req, res) {
     }
     res.sendFile(fullPath);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 }
 

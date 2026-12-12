@@ -1,3 +1,4 @@
+const { serverError } = require('../utils/http');
 const bcrypt = require('bcrypt');
 const db = require('../config/db').promise(); // .promise() thi async/await vapri shakay
 const { createToken } = require('../utils/token');
@@ -40,7 +41,7 @@ async function register(req, res) {
     const user = { id, name };
     res.status(201).json({ user, token: createToken(user) });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 }
 
@@ -50,7 +51,7 @@ async function login(req, res) {
     const { name, password, error } = readBody(req);
     if (error) return res.status(400).json({ error });
 
-    const [rows] = await db.query('SELECT id, name, password_hash FROM users WHERE name = ?', [name]);
+    const [rows] = await db.query('SELECT id, name, password_hash, token_version FROM users WHERE name = ?', [name]);
     const row = rows[0];
 
     // Naam khotu hoy ke password, banne ma EK j message. Kai khotu che e na kaho (koi naam guess na kari shake).
@@ -58,10 +59,49 @@ async function login(req, res) {
     if (!ok) return res.status(401).json({ error: 'Wrong name or password' });
 
     const user = { id: row.id, name: row.name };
-    res.json({ user, token: createToken(user) });
+    res.json({ user, token: createToken({ ...user, token_version: row.token_version }) });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    serverError(res, err);
   }
 }
 
-module.exports = { register, login };
+// Version vadharo + aa user na BADHA socket todi nakho (bija device turant logout).
+// Aa device ne navo token aapiye, etle e logged in rahe.
+async function bumpVersion(req, userId, extraSql = '', extraParams = []) {
+  await db.query(`UPDATE users SET ${extraSql}token_version = token_version + 1 WHERE id = ?`, [...extraParams, userId]);
+  const [[row]] = await db.query('SELECT id, name, token_version FROM users WHERE id = ?', [userId]);
+  req.app.get('io')?.in(`user_${userId}`).disconnectSockets(true);
+  return { user: { id: row.id, name: row.name }, token: createToken(row) };
+}
+
+// POST /auth/change-password { current_password, new_password } (login jaruri)
+//   -> navo password, ane bija BADHA device mathi logout. Aa device ne navo token.
+async function changePassword(req, res) {
+  try {
+    const current = String(req.body.current_password || '');
+    const next = String(req.body.new_password || '');
+    if (next.length < 8) return res.status(400).json({ error: 'New password must be at least 8 characters' });
+    if (next.length > 200) return res.status(400).json({ error: 'New password is too long' });
+    if (current === next) return res.status(400).json({ error: 'New password must be different' });
+
+    const [[row]] = await db.query('SELECT password_hash FROM users WHERE id = ?', [req.user.id]);
+    const ok = row?.password_hash && (await bcrypt.compare(current, row.password_hash));
+    if (!ok) return res.status(401).json({ error: 'Current password is wrong' });
+
+    const hash = await bcrypt.hash(next, SALT_ROUNDS);
+    res.json(await bumpVersion(req, req.user.id, 'password_hash = ?, ', [hash]));
+  } catch (err) {
+    serverError(res, err);
+  }
+}
+
+// POST /auth/logout-all -> bija BADHA device mathi logout (password badlya vagar). Aa device ne navo token.
+async function logoutAll(req, res) {
+  try {
+    res.json(await bumpVersion(req, req.user.id));
+  } catch (err) {
+    serverError(res, err);
+  }
+}
+
+module.exports = { register, login, changePassword, logoutAll };
