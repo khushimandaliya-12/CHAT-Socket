@@ -6,7 +6,9 @@
     "start": "nodemon ./bin/www",
     "migrate": "sequelize-cli db:migrate",
     "migrate:undo": "sequelize-cli db:migrate:undo",
-    "migrate:status": "sequelize-cli db:migrate:status"
+    "migrate:status": "sequelize-cli db:migrate:status",
+    "web:build": "npm --prefix ../frontend/k-learning run build",
+    "tunnel": "node scripts/tunnel.js"
   },
   "dependencies": {
     "bcrypt": "^6.0.0",

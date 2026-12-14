@@ -2,6 +2,7 @@ require('dotenv').config(); // .env sauthi pehla load karo
 var createError = require('http-errors');
 var express = require('express');
 var path = require('path');
+var fs = require('fs');
 var cookieParser = require('cookie-parser');
 var logger = require('morgan');
 var cors = require('cors');
@@ -32,8 +33,27 @@ var app = express();
 app.set('trust proxy', 'loopback');
 
 // SURAKSHA headers (helmet): clickjacking, MIME sniffing vagere sathe bachav.
-// crossOriginResourcePolicy: React biji URL par che, ane photo/file aapna server thi le che.
-app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
+// crossOriginResourcePolicy: React biji URL par hoy (dev) to pan photo/file aapna server thi le.
+// CSP: browser fakt aapna server ni script chalave. Bahar thi fakt jaruri vastu:
+//   Google Fonts (emoji font), https photo (GIF, link preview), socket (ws/wss).
+//   upgradeInsecureRequests nahi: office network ma http://192.168.x.x:7000 par pan chale.
+app.use(
+  helmet({
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+    contentSecurityPolicy: {
+      directives: {
+        'script-src': ["'self'"],
+        'style-src': ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+        'font-src': ["'self'", 'https://fonts.gstatic.com', 'data:'],
+        'img-src': ["'self'", 'data:', 'blob:', 'https:'],
+        'media-src': ["'self'", 'data:', 'blob:', 'https:'],
+        'connect-src': ["'self'", 'ws:', 'wss:'],
+        'worker-src': ["'self'", 'blob:'],
+        'upgrade-insecure-requests': null,
+      },
+    },
+  })
+);
 
 app.use(cors({ origin: allowedOrigins })); // React ne API vaparva allow karo (koi pan URL, config/cors.js)
 // Log ma URL batave, pan "?token=..." chhupavi ne (token log ma na javu joie)
@@ -48,6 +68,25 @@ app.use((req, res, next) => {
 });
 app.use(cookieParser());
 app.use(express.static(path.join(__dirname, 'public')));
+
+// ---------- LIVE: React no build aa j server thi ----------
+// "npm run web:build" pachhi frontend/k-learning/build bane. Hoy to:
+//   /static/... (js, css) ane bija file sidha aapo, ane browser page mange (Accept: text/html) to index.html.
+// API na raste (/auth, /users ...) par kai na badlay. Ek j port (PORT) = ek j Cloudflare tunnel.
+var WEB_DIR = path.resolve(__dirname, process.env.WEB_BUILD_DIR || '../frontend/k-learning/build');
+var API_PREFIXES = ['/auth', '/users', '/uploads', '/groups', '/messages', '/chats', '/stickers', '/gifs', '/calls', '/socket.io'];
+var WEB_INDEX = path.join(WEB_DIR, 'index.html');
+// Build na hoy to aa badhu chupchap aagal (next) jaay. Pachhi thi build banavo to restart vagar chale.
+// /static ni file na naam ma hash hoy (badlay to naam badlay), etle lambo cache
+app.use('/static', express.static(path.join(WEB_DIR, 'static'), { maxAge: '30d', immutable: true }));
+app.use(express.static(WEB_DIR, { index: false }));
+app.use((req, res, next) => {
+  const isApi = API_PREFIXES.some((p) => req.path === p || req.path.startsWith(p + '/'));
+  const wantsPage = req.method === 'GET' && (req.headers.accept || '').includes('text/html');
+  if (isApi || !wantsPage || !fs.existsSync(WEB_INDEX)) return next();
+  res.set('Cache-Control', 'no-cache'); // navo build aave to turant male
+  res.sendFile(WEB_INDEX);
+});
 
 app.use('/', indexRouter);
 app.use('/auth', authRouter);   // register + login (token vagar)
