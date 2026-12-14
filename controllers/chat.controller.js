@@ -1,5 +1,7 @@
 const { serverError } = require('../utils/http');
 const db = require('../config/db').promise();
+const { isBlocked } = require('../utils/messages');
+const { TIMER_OPTIONS, setTimer } = require('../utils/disappearing');
 
 // URL na :type / :id thi chat oolkho ane adhikar tapaso.
 //   type = 'user' (samne vala user nu id) athva 'group' (group id, member hova joie)
@@ -73,4 +75,40 @@ async function clearChat(req, res) {
   }
 }
 
-module.exports = { updateSettings, clearChat };
+// PUT /chats/:type/:id/disappearing { seconds } -> chat no disappearing timer (0 = bandh).
+// Aakhi chat mate ek j: private ma banne user, group ma koi pan member badli shake.
+// Have pachhi mokalela message j bhunsay (juna message jem che em rahe).
+async function setDisappearing(req, res) {
+  try {
+    const chat = await resolveChat(req, res);
+    if (!chat) return;
+    const { me, type, id } = chat;
+
+    const seconds = Number(req.body?.seconds);
+    if (!TIMER_OPTIONS.includes(seconds)) return res.status(400).json({ error: 'Invalid timer' });
+
+    if (type === 'user') {
+      if (id === me) return res.status(400).json({ error: 'Invalid chat' });
+      const [rows] = await db.query('SELECT 1 FROM users WHERE id = ?', [id]);
+      if (!rows.length) return res.status(404).json({ error: 'User not found' });
+      if (await isBlocked(me, id)) return res.status(403).json({ error: 'You can\'t change this chat (blocked)' });
+    }
+
+    await setTimer(type, me, id, seconds);
+
+    // Live: dar user ne potani najar thi chat (private ma "samne valo" alag che)
+    const io = req.app.get('io');
+    const change = { seconds, set_by: me };
+    if (type === 'group') {
+      io.to(`group_${id}`).emit('disappearing_changed', { type, id, ...change });
+    } else {
+      io.to(`user_${me}`).emit('disappearing_changed', { type, id, ...change });
+      io.to(`user_${id}`).emit('disappearing_changed', { type, id: me, ...change });
+    }
+    res.json({ disappear_seconds: seconds });
+  } catch (err) {
+    serverError(res, err);
+  }
+}
+
+module.exports = { updateSettings, clearChat, setDisappearing };

@@ -15,6 +15,7 @@ async function listUsers(req, res) {
       `SELECT u.id, u.name, u.avatar_url, u.about, u.last_seen,
               EXISTS(SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = u.id) AS blocked,
               COALESCE(cs.muted, 0) AS muted, COALESCE(cs.archived, 0) AS archived,
+              COALESCE(dt.seconds, 0) AS disappear_seconds,
               m.id AS m_id, m.sender_id AS m_sender_id, m.text AS m_text,
               m.file_name AS m_file_name, m.file_type AS m_file_type, m.media_kind AS m_media_kind,
               m.delivered_at AS m_delivered_at, m.seen_at AS m_seen_at, m.created_at AS m_created_at,
@@ -23,6 +24,7 @@ async function listUsers(req, res) {
                 WHERE sender_id = u.id AND receiver_id = ? AND seen_at IS NULL AND id NOT IN (SELECT message_id FROM message_hidden WHERE user_id = ?)) AS unread_count
        FROM users u
        LEFT JOIN chat_settings cs ON cs.user_id = ? AND cs.chat_type = 'user' AND cs.chat_id = u.id
+       LEFT JOIN disappearing_timers dt ON dt.user_low = LEAST(?, u.id) AND dt.user_high = GREATEST(?, u.id)
        LEFT JOIN messages m ON m.id = (
          SELECT id FROM messages
          WHERE ((sender_id = ? AND receiver_id = u.id) OR (sender_id = u.id AND receiver_id = ?)) AND id NOT IN (SELECT message_id FROM message_hidden WHERE user_id = ?)
@@ -30,7 +32,7 @@ async function listUsers(req, res) {
        )
        WHERE u.id <> ?
        ORDER BY m.created_at IS NULL, m.created_at DESC, u.name`,
-      [me, me, me, me, me, me, me, me]
+      [me, me, me, me, me, me, me, me, me, me]
     );
 
     res.json(
@@ -43,6 +45,7 @@ async function listUsers(req, res) {
         blocked: Boolean(r.blocked),
         muted: Boolean(r.muted),
         archived: Boolean(r.archived),
+        disappear_seconds: Number(r.disappear_seconds) || 0,
         unread_count: Number(r.unread_count) || 0,
         last_message: r.m_id
           ? {

@@ -13,7 +13,7 @@ const selectSql = (starred) => `
   SELECT ${starred ? 'EXISTS(SELECT 1 FROM message_stars s WHERE s.message_id = m.id AND s.user_id = ?) AS starred,' : ''}
          m.id, m.sender_id, u.name AS sender_name, m.receiver_id, m.group_id, m.text,
          m.file_url, m.file_name, m.file_type, m.file_size, m.forwarded,
-         m.delivered_at, m.seen_at, m.edited_at, m.deleted_at, m.created_at,
+         m.delivered_at, m.seen_at, m.edited_at, m.deleted_at, m.created_at, m.expires_at,
          m.pinned_at, m.pinned_by, m.link_preview,
          m.media_kind, m.media_url, m.media_w, m.media_h,
          r.id AS r_id, r.sender_id AS r_sender_id, ru.name AS r_sender_name, r.text AS r_text,
@@ -58,6 +58,7 @@ function shape(row, reactions) {
     edited_at: row.edited_at,
     deleted_at: row.deleted_at,
     created_at: row.created_at,
+    expires_at: row.expires_at, // disappearing: aa samay pachhi message bhunsase (null = kayam)
     pinned_at: deleted ? null : row.pinned_at,
     pinned_by: deleted ? null : row.pinned_by,
     link_preview: deleted ? null : parsePreview(row.link_preview),
@@ -97,6 +98,7 @@ async function loadMessages(where, params, me) {
     `${selectSql(true)}
      WHERE (${where})
        AND m.id NOT IN (SELECT message_id FROM message_hidden WHERE user_id = ?)
+       AND (m.expires_at IS NULL OR m.expires_at > NOW()) -- samay puro: sweeper kadhe te pehla pan na batavo
      ORDER BY m.created_at, m.id`,
     [me, ...params, me]
   );

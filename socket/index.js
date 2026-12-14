@@ -12,6 +12,7 @@ const { socketRateLimit } = require('./rateLimit');
 const { MAX_TEXT } = require('../utils/limits');
 const { loadMessage, isBlocked } = require('../utils/messages');
 const { checkMedia } = require('../utils/media');
+const { EXPIRES_SQL, getTimer, startExpirySweeper } = require('../utils/disappearing');
 
 // ---------- ONLINE TRACKING ----------
 // Online kon che e server na sacha socket "room" mathi ganiye (user_5 room ma ketla tab khula che).
@@ -173,12 +174,13 @@ function initSocket(server) {
 
         // Samne valo atyare online hoy to message turant pahonchi jaay (✓✓), nahi to fakt ✓
         const deliveredAt = tabCount(receiverId) > 0 ? new Date() : null;
+        const timer = await getTimer('user', me, receiverId); // disappearing chalu hoy to expires_at
 
         // pehla DB ma SAVE karo, jethi refresh pachhi pan message rahe
         const [result] = await db.query(
           `INSERT INTO messages (sender_id, receiver_id, reply_to_id, text, file_url, file_name, file_type, file_size,
-                                 media_kind, media_url, media_w, media_h, delivered_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                                 media_kind, media_url, media_w, media_h, delivered_at, expires_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${EXPIRES_SQL})`,
           [
             me,
             receiverId,
@@ -193,6 +195,8 @@ function initSocket(server) {
             cleanMedia?.w ?? null,
             cleanMedia?.h ?? null,
             deliveredAt,
+            timer,
+            timer,
           ]
         );
         const msg = await loadMessage(result.insertId); // reply/reactions sathe, badhe ek sarkho aakar
@@ -261,6 +265,9 @@ function initSocket(server) {
       offlineTimers.set(me, setTimeout(() => goOffline(me), OFFLINE_DELAY_MS));
     });
   });
+
+  // Disappearing messages: samay puro thayela message aapo aap bhunso
+  startExpirySweeper(io);
 
   return io;
 }

@@ -24,6 +24,7 @@ async function listGroups(req, res) {
     const [rows] = await db.query(
       `SELECT g.id, g.name, g.avatar_url, g.created_by, gm.role,
               COALESCE(cs.muted, 0) AS muted, COALESCE(cs.archived, 0) AS archived,
+              COALESCE(dt.seconds, 0) AS disappear_seconds,
               (SELECT COUNT(*) FROM group_members WHERE group_id = g.id) AS member_count,
               (SELECT MIN(COALESCE(last_read_message_id, 0)) FROM group_members
                 WHERE group_id = g.id AND user_id <> ?) AS others_min_read,
@@ -35,6 +36,7 @@ async function listGroups(req, res) {
        FROM group_members gm
        JOIN chat_groups g ON g.id = gm.group_id
        LEFT JOIN chat_settings cs ON cs.user_id = gm.user_id AND cs.chat_type = 'group' AND cs.chat_id = g.id
+       LEFT JOIN disappearing_timers dt ON dt.group_id = g.id
        LEFT JOIN messages m ON m.id = (SELECT MAX(id) FROM messages WHERE group_id = g.id AND id NOT IN (SELECT message_id FROM message_hidden WHERE user_id = ?))
        LEFT JOIN users su ON su.id = m.sender_id
        WHERE gm.user_id = ?
@@ -49,6 +51,7 @@ async function listGroups(req, res) {
         avatar_url: r.avatar_url,
         muted: Boolean(r.muted),
         archived: Boolean(r.archived),
+        disappear_seconds: Number(r.disappear_seconds) || 0,
         created_by: r.created_by,
         role: r.role,
         member_count: Number(r.member_count),

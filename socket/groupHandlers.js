@@ -2,6 +2,7 @@ const db = require('../config/db').promise();
 const { MAX_TEXT } = require('../utils/limits');
 const { loadMessage } = require('../utils/messages');
 const { checkMedia } = require('../utils/media');
+const { EXPIRES_SQL, getTimer } = require('../utils/disappearing');
 const { cleanReplyId, attachLinkPreview } = require('./messageActions');
 
 // Group chat na socket event. socket/index.js dar navi connection par aa function bolave.
@@ -53,11 +54,12 @@ function registerGroupHandlers({ io, socket, me, checkFile }) {
         return done({ error: media ? 'Invalid sticker or GIF' : 'Message is empty' });
       }
       const replyToId = await cleanReplyId(reply_to_id, { groupId });
+      const timer = await getTimer('group', me, groupId); // disappearing chalu hoy to expires_at
 
       const [result] = await db.query(
         `INSERT INTO messages (sender_id, group_id, reply_to_id, text, file_url, file_name, file_type, file_size,
-                               media_kind, media_url, media_w, media_h)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                               media_kind, media_url, media_w, media_h, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${EXPIRES_SQL})`,
         [
           me,
           groupId,
@@ -71,6 +73,8 @@ function registerGroupHandlers({ io, socket, me, checkFile }) {
           cleanMedia?.url ?? null,
           cleanMedia?.w ?? null,
           cleanMedia?.h ?? null,
+          timer,
+          timer,
         ]
       );
       const msg = await loadMessage(result.insertId);

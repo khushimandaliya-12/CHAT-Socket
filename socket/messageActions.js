@@ -5,6 +5,7 @@ const db = require('../config/db').promise();
 const { loadMessage, canAccess, roomsOf, isBlocked } = require('../utils/messages');
 const { getLinkPreview, firstUrl } = require('../utils/linkPreview');
 const { UPLOAD_DIR, storedName } = require('../middleware/upload');
+const { EXPIRES_SQL, getTimer } = require('../utils/disappearing');
 
 // Potano message ketla minute sudhi edit thay (.env ma MESSAGE_EDIT_MINUTES). 0 = hammesha edit thay.
 const EDIT_MINUTES = Math.max(Number(process.env.MESSAGE_EDIT_MINUTES ?? 0) || 0, 0);
@@ -234,10 +235,11 @@ function registerMessageActions({ io, socket, me, tabCount }) {
         }
 
         const deliveredAt = !isGroup && tabCount(id) > 0 ? new Date() : null;
+        const timer = await getTimer(isGroup ? 'group' : 'user', me, id); // jya mokalyo e chat no timer
         const [result] = await db.query(
           `INSERT INTO messages (sender_id, receiver_id, group_id, text, file_url, file_name, file_type, file_size,
-                                 media_kind, media_url, media_w, media_h, forwarded, delivered_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+                                 media_kind, media_url, media_w, media_h, forwarded, delivered_at, expires_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ${EXPIRES_SQL})`,
           [
             me,
             isGroup ? null : id,
@@ -253,6 +255,8 @@ function registerMessageActions({ io, socket, me, tabCount }) {
             message.media?.w ?? null,
             message.media?.h ?? null,
             deliveredAt,
+            timer,
+            timer,
           ]
         );
         const copy = await loadMessage(result.insertId);
