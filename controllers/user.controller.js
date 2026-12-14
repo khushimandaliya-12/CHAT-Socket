@@ -20,17 +20,17 @@ async function listUsers(req, res) {
               m.delivered_at AS m_delivered_at, m.seen_at AS m_seen_at, m.created_at AS m_created_at,
               m.deleted_at AS m_deleted_at,
               (SELECT COUNT(*) FROM messages
-                WHERE sender_id = u.id AND receiver_id = ? AND seen_at IS NULL) AS unread_count
+                WHERE sender_id = u.id AND receiver_id = ? AND seen_at IS NULL AND id NOT IN (SELECT message_id FROM message_hidden WHERE user_id = ?)) AS unread_count
        FROM users u
        LEFT JOIN chat_settings cs ON cs.user_id = ? AND cs.chat_type = 'user' AND cs.chat_id = u.id
        LEFT JOIN messages m ON m.id = (
          SELECT id FROM messages
-         WHERE (sender_id = ? AND receiver_id = u.id) OR (sender_id = u.id AND receiver_id = ?)
+         WHERE ((sender_id = ? AND receiver_id = u.id) OR (sender_id = u.id AND receiver_id = ?)) AND id NOT IN (SELECT message_id FROM message_hidden WHERE user_id = ?)
          ORDER BY created_at DESC, id DESC LIMIT 1
        )
        WHERE u.id <> ?
        ORDER BY m.created_at IS NULL, m.created_at DESC, u.name`,
-      [me, me, me, me, me, me]
+      [me, me, me, me, me, me, me, me]
     );
 
     res.json(

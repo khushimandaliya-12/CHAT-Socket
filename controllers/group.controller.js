@@ -28,18 +28,18 @@ async function listGroups(req, res) {
               (SELECT MIN(COALESCE(last_read_message_id, 0)) FROM group_members
                 WHERE group_id = g.id AND user_id <> ?) AS others_min_read,
               (SELECT COUNT(*) FROM messages
-                WHERE group_id = g.id AND sender_id <> ? AND id > COALESCE(gm.last_read_message_id, 0)) AS unread_count,
+                WHERE group_id = g.id AND sender_id <> ? AND id > COALESCE(gm.last_read_message_id, 0) AND id NOT IN (SELECT message_id FROM message_hidden WHERE user_id = ?)) AS unread_count,
               m.id AS m_id, m.sender_id AS m_sender_id, su.name AS m_sender_name, m.text AS m_text,
               m.file_name AS m_file_name, m.file_type AS m_file_type, m.media_kind AS m_media_kind, m.created_at AS m_created_at,
               m.deleted_at AS m_deleted_at
        FROM group_members gm
        JOIN chat_groups g ON g.id = gm.group_id
        LEFT JOIN chat_settings cs ON cs.user_id = gm.user_id AND cs.chat_type = 'group' AND cs.chat_id = g.id
-       LEFT JOIN messages m ON m.id = (SELECT MAX(id) FROM messages WHERE group_id = g.id)
+       LEFT JOIN messages m ON m.id = (SELECT MAX(id) FROM messages WHERE group_id = g.id AND id NOT IN (SELECT message_id FROM message_hidden WHERE user_id = ?))
        LEFT JOIN users su ON su.id = m.sender_id
        WHERE gm.user_id = ?
        ORDER BY COALESCE(m.created_at, g.created_at) DESC`,
-      [me, me, me]
+      [me, me, me, me, me]
     );
 
     res.json(

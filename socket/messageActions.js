@@ -9,6 +9,7 @@ const { UPLOAD_DIR, storedName } = require('../middleware/upload');
 // Potano message ketla minute sudhi edit thay (.env ma MESSAGE_EDIT_MINUTES). 0 = hammesha edit thay.
 const EDIT_MINUTES = Math.max(Number(process.env.MESSAGE_EDIT_MINUTES ?? 0) || 0, 0);
 const MAX_FORWARD_TARGETS = 10;
+const MAX_BULK_DELETE = 100; // ek vaar ma ketla message delete thay
 
 // Message ma link hoy to preview lavi ne DB ma save karo ane badha ne mokalo (message pehla j jaay, preview pachhi)
 // GIF / sticker vala message ma preview nahi
@@ -122,54 +123,77 @@ function registerMessageActions({ io, socket, me, tabCount }) {
     }
   });
 
+  // Ek message delete karo. true = thayu, false = adhikar nathi / pehlethi delete.
+  //   forEveryone = true  -> fakt mokalnar j; text/file kadhi nakho, badha ne "delete thayo" dekhay
+  //   forEveryone = false -> fakt mara mate chhupavo
+  const deleteOne = async (messageId, forEveryone) => {
+    const message = await load(messageId);
+    if (!message) return false;
+
+    if (!forEveryone) {
+      await db.query('INSERT IGNORE INTO message_hidden (message_id, user_id) VALUES (?, ?)', [message.id, me]);
+      io.to(`user_${me}`).emit('message_hidden', { id: message.id });
+      return true;
+    }
+
+    if (message.sender_id !== me || message.deleted_at) return false;
+    const deletedAt = new Date();
+    await db.query(
+      `UPDATE messages SET deleted_at = ?, text = '', file_url = NULL, file_name = NULL, file_type = NULL, file_size = NULL,
+              media_kind = NULL, media_url = NULL, media_w = NULL, media_h = NULL
+       WHERE id = ?`,
+      [deletedAt, message.id]
+    );
+    await db.query('DELETE FROM message_reactions WHERE message_id = ?', [message.id]);
+    broadcastUpdate(message, {
+      deleted_at: deletedAt,
+      text: '',
+      file_url: null,
+      file_name: null,
+      file_type: null,
+      file_size: null,
+      media: null,
+      reactions: [],
+      reply_to: null,
+    });
+
+    // File have koi message ma na vaparati hoy (forward copy pan nahi) to disk mathi pan kadho
+    const name = storedName(message.file_url);
+    if (name) {
+      // Sticker tarike save kareli file pan disk par rehva do
+      const [[used]] = await db.query(
+        `SELECT (SELECT COUNT(*) FROM messages WHERE file_url = ? OR media_url = ?)
+              + (SELECT COUNT(*) FROM user_stickers WHERE file_url = ?) AS c`,
+        [message.file_url, message.file_url, message.file_url]
+      );
+      if (!used.c) fs.unlink(path.join(UPLOAD_DIR, name), () => {});
+    }
+    return true;
+  };
+
   // 3) Delete: { message_id, for_everyone }
-  //    for_everyone = true  -> fakt mokalnar j; text/file kadhi nakho, badha ne "delete thayo" dekhay
-  //    for_everyone = false -> fakt mara mate chhupavo
   socket.on('delete_message', async ({ message_id, for_everyone } = {}) => {
     try {
-      const message = await load(message_id);
-      if (!message) return;
-
-      if (!for_everyone) {
-        await db.query('INSERT IGNORE INTO message_hidden (message_id, user_id) VALUES (?, ?)', [message.id, me]);
-        io.to(`user_${me}`).emit('message_hidden', { id: message.id });
-        return;
-      }
-
-      if (message.sender_id !== me || message.deleted_at) return;
-      const deletedAt = new Date();
-      await db.query(
-        `UPDATE messages SET deleted_at = ?, text = '', file_url = NULL, file_name = NULL, file_type = NULL, file_size = NULL,
-                media_kind = NULL, media_url = NULL, media_w = NULL, media_h = NULL
-         WHERE id = ?`,
-        [deletedAt, message.id]
-      );
-      await db.query('DELETE FROM message_reactions WHERE message_id = ?', [message.id]);
-      broadcastUpdate(message, {
-        deleted_at: deletedAt,
-        text: '',
-        file_url: null,
-        file_name: null,
-        file_type: null,
-        file_size: null,
-        media: null,
-        reactions: [],
-        reply_to: null,
-      });
-
-      // File have koi message ma na vaparati hoy (forward copy pan nahi) to disk mathi pan kadho
-      const name = storedName(message.file_url);
-      if (name) {
-        // Sticker tarike save kareli file pan disk par rehva do
-        const [[used]] = await db.query(
-          `SELECT (SELECT COUNT(*) FROM messages WHERE file_url = ? OR media_url = ?)
-                + (SELECT COUNT(*) FROM user_stickers WHERE file_url = ?) AS c`,
-          [message.file_url, message.file_url, message.file_url]
-        );
-        if (!used.c) fs.unlink(path.join(UPLOAD_DIR, name), () => {});
-      }
+      await deleteOne(message_id, Boolean(for_everyone));
     } catch (err) {
       console.error('❌ Delete error:', err.message);
+    }
+  });
+
+  // 3b) Ghana message ek sathe: { message_ids: [..], for_everyone }, reply({ deleted })
+  //     Ek ek karine deleteOne (dar message na adhikar alag tapasay). Ek vaar ma MAX_BULK_DELETE sudhi.
+  socket.on('delete_messages', async ({ message_ids, for_everyone } = {}, reply) => {
+    const done = (result) => typeof reply === 'function' && reply(result);
+    try {
+      const ids = Array.isArray(message_ids) ? [...new Set(message_ids.map(Number))].slice(0, MAX_BULK_DELETE) : [];
+      let deleted = 0;
+      for (const id of ids) {
+        if (await deleteOne(id, Boolean(for_everyone))) deleted += 1;
+      }
+      done({ ok: true, deleted });
+    } catch (err) {
+      console.error('❌ Bulk delete error:', err.message);
+      done({ error: 'Delete failed' });
     }
   });
 
