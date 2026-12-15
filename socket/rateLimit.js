@@ -15,7 +15,7 @@ const LIMITS = {
   typing: [40, 10],
   group_typing: [40, 10],
   'call:invite': [5, 30], // 30 second ma 5 call
-  'call:group-join': [5, 30],
+  'call:group-join': [15, 30],
   'call:signal': [400, 10], // ICE ghana nana sandesh hoy
   default: [60, 10],
 };

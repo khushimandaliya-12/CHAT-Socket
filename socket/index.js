@@ -8,6 +8,7 @@ const { allowedOrigins } = require('../config/cors');
 const registerGroupHandlers = require('./groupHandlers');
 const { registerMessageActions, cleanReplyId, attachLinkPreview } = require('./messageActions');
 const registerCallHandlers = require('./callHandlers');
+const registerGroupCallHandlers = require('./groupCallHandlers');
 const { socketRateLimit } = require('./rateLimit');
 const { MAX_TEXT } = require('../utils/limits');
 const { loadMessage, isBlocked } = require('../utils/messages');
@@ -100,6 +101,9 @@ function initSocket(server) {
   };
 
   const io = new Server(server, {
+    // Net gayelu / phone bandh: 25 second ma khabar pade (mool 45), jethi "call ma che" khotu lambu na dekhay
+    pingInterval: 10000,
+    pingTimeout: 15000,
     cors: {
       origin: allowedOrigins, // koi pan URL thi connect thay (config/cors.js)
     },
@@ -269,6 +273,7 @@ function initSocket(server) {
 
     // 7) Voice / video call (signaling)
     registerCallHandlers({ io, socket, me, tabCount });
+    registerGroupCallHandlers({ io, socket, me });
 
     // Jyare user tab bandh kare / refresh kare / logout kare / internet jaay
     socket.on('disconnect', (reason) => {
