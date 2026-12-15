@@ -103,4 +103,4 @@ function storedName(fileUrl) {
   return match ? match[1] : null;
 }
 
-module.exports = { uploadSingle, uploadImage, uploadSticker, UPLOAD_DIR, storedName };
+module.exports = { uploadSingle, uploadImage, uploadSticker, UPLOAD_DIR, storedName, MAX_MB };

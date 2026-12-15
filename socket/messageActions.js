@@ -1,11 +1,9 @@
 const { MAX_TEXT } = require('../utils/limits');
-const fs = require('fs');
-const path = require('path');
 const db = require('../config/db').promise();
 const { loadMessage, canAccess, roomsOf, isBlocked } = require('../utils/messages');
 const { getLinkPreview, firstUrl } = require('../utils/linkPreview');
-const { UPLOAD_DIR, storedName } = require('../middleware/upload');
 const { EXPIRES_SQL, getTimer } = require('../utils/disappearing');
+const { deleteForEveryone } = require('../utils/deleteMessage');
 
 // Potano message ketla minute sudhi edit thay (.env ma MESSAGE_EDIT_MINUTES). 0 = hammesha edit thay.
 const EDIT_MINUTES = Math.max(Number(process.env.MESSAGE_EDIT_MINUTES ?? 0) || 0, 0);
@@ -139,39 +137,8 @@ function registerMessageActions({ io, socket, me, tabCount }) {
       return true;
     }
 
-    if (message.sender_id !== me || message.deleted_at) return false;
-    const deletedAt = new Date();
-    await db.query(
-      `UPDATE messages SET deleted_at = ?, text = '', file_url = NULL, file_name = NULL, file_type = NULL, file_size = NULL,
-              media_kind = NULL, media_url = NULL, media_w = NULL, media_h = NULL
-       WHERE id = ?`,
-      [deletedAt, message.id]
-    );
-    await db.query('DELETE FROM message_reactions WHERE message_id = ?', [message.id]);
-    broadcastUpdate(message, {
-      deleted_at: deletedAt,
-      text: '',
-      file_url: null,
-      file_name: null,
-      file_type: null,
-      file_size: null,
-      media: null,
-      reactions: [],
-      reply_to: null,
-    });
-
-    // File have koi message ma na vaparati hoy (forward copy pan nahi) to disk mathi pan kadho
-    const name = storedName(message.file_url);
-    if (name) {
-      // Sticker tarike save kareli file pan disk par rehva do
-      const [[used]] = await db.query(
-        `SELECT (SELECT COUNT(*) FROM messages WHERE file_url = ? OR media_url = ?)
-              + (SELECT COUNT(*) FROM user_stickers WHERE file_url = ?) AS c`,
-        [message.file_url, message.file_url, message.file_url]
-      );
-      if (!used.c) fs.unlink(path.join(UPLOAD_DIR, name), () => {});
-    }
-    return true;
+    if (message.sender_id !== me) return false;
+    return deleteForEveryone(io, message); // utils/deleteMessage.js (admin pan e j vapre)
   };
 
   // 3) Delete: { message_id, for_everyone }

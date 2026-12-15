@@ -18,6 +18,7 @@ var chatRouter = require('./routes/chat.routes');
 var stickerRouter = require('./routes/sticker.routes');
 var gifRouter = require('./routes/gif.routes');
 var callRouter = require('./routes/call.routes');
+var adminRouter = require('./routes/admin.routes');
 var { allowedOrigins } = require('./config/cors');
 require('./config/db');
 
@@ -74,7 +75,7 @@ app.use(express.static(path.join(__dirname, 'public')));
 //   /static/... (js, css) ane bija file sidha aapo, ane browser page mange (Accept: text/html) to index.html.
 // API na raste (/auth, /users ...) par kai na badlay. Ek j port (PORT) = ek j Cloudflare tunnel.
 var WEB_DIR = path.resolve(__dirname, process.env.WEB_BUILD_DIR || '../frontend/k-learning/build');
-var API_PREFIXES = ['/auth', '/users', '/uploads', '/groups', '/messages', '/chats', '/stickers', '/gifs', '/calls', '/socket.io'];
+var API_PREFIXES = ['/auth', '/users', '/uploads', '/groups', '/messages', '/chats', '/stickers', '/gifs', '/calls', '/admin', '/socket.io'];
 var WEB_INDEX = path.join(WEB_DIR, 'index.html');
 // Build na hoy to aa badhu chupchap aagal (next) jaay. Pachhi thi build banavo to restart vagar chale.
 // /static ni file na naam ma hash hoy (badlay to naam badlay), etle lambo cache
@@ -98,6 +99,7 @@ app.use('/chats', chatRouter); // mute / archive
 app.use('/stickers', stickerRouter); // mara saved sticker (login jaruri)
 app.use('/gifs', gifRouter); // GIPHY search proxy (login jaruri)
 app.use('/calls', callRouter); // mari call history (login jaruri)
+app.use('/admin', adminRouter); // admin panel (login + admin role)
 
 // catch 404 and forward to error handler
 app.use(function(req, res, next) {

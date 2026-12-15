@@ -106,7 +106,7 @@ const notifyUsersChanged = (req) => req.app.get('io').emit('users_changed');
 async function getMe(req, res) {
   try {
     const [[me]] = await db.query(
-      `SELECT u.id, u.name, u.avatar_url, u.about, u.auto_reply, DATE_FORMAT(u.birthday, '%Y-%m-%d') AS birthday,
+      `SELECT u.id, u.name, u.role, u.avatar_url, u.about, u.auto_reply, DATE_FORMAT(u.birthday, '%Y-%m-%d') AS birthday,
               IF(${ACTIVE_STATUS_SQL}, u.status_emoji, NULL) AS status_emoji,
               IF(${ACTIVE_STATUS_SQL}, u.status_text, NULL) AS status_text,
               IF(${ACTIVE_STATUS_SQL}, u.status_until, NULL) AS status_until

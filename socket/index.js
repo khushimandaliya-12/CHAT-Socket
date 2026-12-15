@@ -111,8 +111,8 @@ function initSocket(server) {
   io.use(async (socket, next) => {
     try {
       socket.user = verifyToken(socket.handshake.auth?.token); // { id, name }
-      const [rows] = await db.query('SELECT token_version FROM users WHERE id = ?', [socket.user.id]);
-      if (!rows.length) return next(new Error('unauthorized'));
+      const [rows] = await db.query('SELECT token_version, banned_at FROM users WHERE id = ?', [socket.user.id]);
+      if (!rows.length || rows[0].banned_at) return next(new Error('unauthorized')); // delete / ban thayelo user
       if ((socket.user.v || 0) !== rows[0].token_version) return next(new Error('unauthorized')); // password badlayo
       next();
     } catch {

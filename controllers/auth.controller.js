@@ -2,6 +2,8 @@ const { serverError } = require('../utils/http');
 const bcrypt = require('bcrypt');
 const db = require('../config/db').promise(); // .promise() thi async/await vapri shakay
 const { createToken } = require('../utils/token');
+const { logActivity, ipOf } = require('../utils/activity');
+const { getSettings } = require('../utils/settings');
 
 const SALT_ROUNDS = 10; // bcrypt ketlu mahenat kare. Vadhu = vadhu safe pan dhimu.
 
@@ -18,6 +20,9 @@ async function register(req, res) {
   try {
     const { name, password, error } = readBody(req);
     if (error) return res.status(400).json({ error });
+    if (!(await getSettings()).registration_open) {
+      return res.status(403).json({ error: 'New registrations are closed right now' }); // admin e bandh karyu
+    }
     if (name.length > 100) return res.status(400).json({ error: 'Name must be 100 characters or less' });
     if (password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
 
@@ -39,6 +44,7 @@ async function register(req, res) {
     }
 
     const user = { id, name };
+    logActivity({ userId: id, action: 'register', ip: ipOf(req) });
     res.status(201).json({ user, token: createToken(user) });
   } catch (err) {
     serverError(res, err);
@@ -51,13 +57,18 @@ async function login(req, res) {
     const { name, password, error } = readBody(req);
     if (error) return res.status(400).json({ error });
 
-    const [rows] = await db.query('SELECT id, name, password_hash, token_version FROM users WHERE name = ?', [name]);
+    const [rows] = await db.query('SELECT id, name, password_hash, token_version, banned_at FROM users WHERE name = ?', [name]);
     const row = rows[0];
 
     // Naam khotu hoy ke password, banne ma EK j message. Kai khotu che e na kaho (koi naam guess na kari shake).
     const ok = row && row.password_hash && (await bcrypt.compare(password, row.password_hash));
-    if (!ok) return res.status(401).json({ error: 'Wrong name or password' });
+    if (!ok) {
+      logActivity({ userId: row?.id || null, action: 'login_failed', detail: name, ip: ipOf(req) });
+      return res.status(401).json({ error: 'Wrong name or password' });
+    }
+    if (row.banned_at) return res.status(403).json({ error: 'This account has been banned' });
 
+    logActivity({ userId: row.id, action: 'login', ip: ipOf(req) });
     const user = { id: row.id, name: row.name };
     res.json({ user, token: createToken({ ...user, token_version: row.token_version }) });
   } catch (err) {

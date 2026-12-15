@@ -164,4 +164,43 @@ async function clearReminder(req, res) {
   }
 }
 
-module.exports = { toggleStar, listStarred, messageInfo, openViewOnce, setReminder, clearReminder };
+// POST /messages/:id/report { reason } -> admin ne fariyad (potana message no nahi, ek vyakti ek vaar)
+async function reportMessage(req, res) {
+  try {
+    const me = req.user.id;
+    const message = await loadMessage(Number(req.params.id));
+    if (!(await canAccess(message, me)) || message.deleted_at) return res.status(404).json({ error: 'Message not found' });
+    if (message.sender_id === me) return res.status(400).json({ error: "You can't report your own message" });
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 300) : '';
+    const [r] = await db.query('INSERT IGNORE INTO message_reports (message_id, reporter_id, reason) VALUES (?, ?, ?)', [
+      message.id,
+      me,
+      reason || null,
+    ]);
+    if (!r.affectedRows) return res.status(409).json({ error: 'You already reported this message' });
+    res.status(201).json({ ok: true });
+  } catch (err) {
+    serverError(res, err);
+  }
+}
+
+// GET /messages/announcement -> admin ni chalu patti (na hoy to null)
+async function currentAnnouncement(req, res) {
+  try {
+    const [[row]] = await db.query('SELECT id, text, level FROM announcements WHERE active = 1 ORDER BY id DESC LIMIT 1');
+    res.json(row || null);
+  } catch (err) {
+    serverError(res, err);
+  }
+}
+
+module.exports = {
+  toggleStar,
+  listStarred,
+  messageInfo,
+  openViewOnce,
+  setReminder,
+  clearReminder,
+  reportMessage,
+  currentAnnouncement,
+};

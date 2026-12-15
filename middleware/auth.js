@@ -16,8 +16,10 @@ async function checkToken(token, req, res, next) {
   }
   // SURAKSHA: token saacho hoy pan user DELETE thai gayo hoy, athva password badlayo hoy to aagal nahi
   try {
-    const [rows] = await db.query('SELECT token_version FROM users WHERE id = ?', [req.user.id]);
+    const [rows] = await db.query('SELECT token_version, banned_at, role FROM users WHERE id = ?', [req.user.id]);
     if (!rows.length) return res.status(401).json({ error: 'Account not found, please log in again' });
+    if (rows[0].banned_at) return res.status(401).json({ error: 'Your account has been banned' }); // admin e ban karyo
+    req.user.role = rows[0].role; // admin route (middleware/admin.js) mate
     // password badlayo / badhe thi logout -> juno token amaany
     if ((req.user.v || 0) !== rows[0].token_version) {
       return res.status(401).json({ error: 'You were logged out. Please log in again.' });
