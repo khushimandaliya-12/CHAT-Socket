@@ -1,6 +1,7 @@
 const db = require('../config/db').promise();
 const { pollsFor } = require('./polls');
 const { checklistsFor } = require('./checklists');
+const { eventsFor } = require('./events');
 
 // Message ne browser ma mokalva layak banavo. Badhe (history, navo message, edit...) aa j vaparvanu,
 // jethi dar jagya e message no "aakar" ek sarkho rahe:
@@ -17,7 +18,7 @@ const selectSql = (forUser) => `
          m.id, m.sender_id, u.name AS sender_name, m.receiver_id, m.group_id, m.text,
          m.file_url, m.file_name, m.file_type, m.file_size, m.forwarded,
          m.delivered_at, m.seen_at, m.edited_at, m.deleted_at, m.created_at, m.expires_at,
-         m.pinned_at, m.pinned_by, m.link_preview, m.view_once, m.viewed_at, m.silent,
+         m.pinned_at, m.pinned_by, m.link_preview, m.view_once, m.viewed_at, m.silent, m.effect, m.is_auto_reply,
          m.media_kind, m.media_url, m.media_w, m.media_h,
          r.id AS r_id, r.sender_id AS r_sender_id, ru.name AS r_sender_name, r.text AS r_text,
          r.file_name AS r_file_name, r.file_type AS r_file_type, r.media_kind AS r_media_kind,
@@ -37,8 +38,8 @@ function parsePreview(raw) {
   }
 }
 
-// extra = { reactions, poll, checklist } (alag table mathi, extrasFor)
-function shape(row, { reactions = [], poll = null, checklist = null } = {}) {
+// extra = { reactions, poll, checklist, event } (alag table mathi, extrasFor)
+function shape(row, { reactions = [], poll = null, checklist = null, event = null } = {}) {
   const deleted = Boolean(row.deleted_at);
   // View once: file no link KYAREY browser ne nahi (khali POST /messages/:id/view-once thi ek vaar)
   const viewOnce = Boolean(row.view_once);
@@ -85,9 +86,12 @@ function shape(row, { reactions = [], poll = null, checklist = null } = {}) {
     reactions: deleted ? [] : reactions,
     poll: deleted ? null : poll, // group poll (utils/polls.js no aakar)
     checklist: deleted ? null : checklist, // group checklist (utils/checklists.js no aakar)
+    event: deleted ? null : event, // group plan (utils/events.js no aakar)
     view_once: viewOnce,
     viewed_at: row.viewed_at || null, // view once photo kholayo e samay
     silent: Boolean(row.silent), // samne vala ne notification nahi
+    effect: deleted ? null : row.effect || null, // 🎉 aakhi screen animation (utils/effects.js)
+    auto_reply: Boolean(row.is_auto_reply), // 🤖 status mathi jate gayelo javab
     remind_at: row.remind_at || null, // mane yaad apavvanu (fakt history ma, "mane" mate)
   };
 }
@@ -104,10 +108,20 @@ async function reactionsFor(ids) {
   return map;
 }
 
-// Message ids na reactions + poll + checklist ek sathe -> (id) => { reactions, poll, checklist }
+// Message ids na reactions + poll + checklist + event ek sathe -> (id) => { reactions, poll, checklist, event }
 async function extrasFor(ids) {
-  const [reactions, polls, checklists] = await Promise.all([reactionsFor(ids), pollsFor(ids), checklistsFor(ids)]);
-  return (id) => ({ reactions: reactions[id] || [], poll: polls[id] || null, checklist: checklists[id] || null });
+  const [reactions, polls, checklists, events] = await Promise.all([
+    reactionsFor(ids),
+    pollsFor(ids),
+    checklistsFor(ids),
+    eventsFor(ids),
+  ]);
+  return (id) => ({
+    reactions: reactions[id] || [],
+    poll: polls[id] || null,
+    checklist: checklists[id] || null,
+    event: events[id] || null,
+  });
 }
 
 // where = "m.group_id = ?" jevu, me = je user mate (eno "mara mate delete" vala na aave)

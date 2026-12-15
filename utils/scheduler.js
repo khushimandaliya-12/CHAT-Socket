@@ -87,10 +87,34 @@ async function sendReminders(io) {
   }
 }
 
+// ---------- Group plan: 1 kalak pehla yaad apavo ----------
+// "No" kahyu hoy e sivay group na badha ne "event_reminder". reminded_at thi ek j vaar.
+async function sendEventReminders(io) {
+  const [rows] = await db.query(
+    `SELECT e.id, e.message_id FROM events e JOIN messages m ON m.id = e.message_id
+     WHERE e.reminded_at IS NULL AND m.deleted_at IS NULL
+       AND e.starts_at > NOW() AND e.starts_at <= NOW() + INTERVAL 1 HOUR
+     LIMIT ?`,
+    [BATCH]
+  );
+  for (const r of rows) {
+    const [claim] = await db.query('UPDATE events SET reminded_at = NOW() WHERE id = ? AND reminded_at IS NULL', [r.id]);
+    if (!claim.affectedRows) continue;
+    const message = await loadMessage(r.message_id);
+    if (!message?.event) continue;
+    const said = new Map(message.event.rsvps.map((x) => [x.user_id, x.status]));
+    const [members] = await db.query('SELECT user_id FROM group_members WHERE group_id = ?', [message.group_id]);
+    for (const { user_id } of members) {
+      if (said.get(user_id) === 'no') continue;
+      io.to(`user_${user_id}`).emit('event_reminder', { message, chat: { type: 'group', id: message.group_id } });
+    }
+  }
+}
+
 // Server chalu thay tyare ek vaar bolavo
 function startScheduler(io) {
   const run = () =>
-    Promise.all([sendDue(io), sendReminders(io)]).catch((err) => console.error('❌ Scheduler error:', err.message));
+    Promise.all([sendDue(io), sendReminders(io), sendEventReminders(io)]).catch((err) => console.error('❌ Scheduler error:', err.message));
   run();
   return setInterval(run, CHECK_EVERY_MS);
 }

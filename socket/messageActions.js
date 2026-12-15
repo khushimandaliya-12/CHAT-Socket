@@ -110,7 +110,7 @@ function registerMessageActions({ io, socket, me, tabCount }) {
       }
       const clean = typeof text === 'string' ? text.trim() : '';
       // GIF / sticker (text vagar), poll ane checklist edit na thay
-      if ((message.media && !message.text) || message.poll || message.checklist) {
+      if ((message.media && !message.text) || message.poll || message.checklist || message.event) {
         return done({ error: 'This message can\'t be edited' });
       }
       if (!clean && !message.file_url && !message.media) return done({ error: 'Message can\'t be empty' });
@@ -220,7 +220,7 @@ function registerMessageActions({ io, socket, me, tabCount }) {
     try {
       const message = await load(message_id);
       // Poll / checklist forward na thay (vote/tick bija group na hoy), view once photo pan nahi
-      if (!message || message.deleted_at || message.poll || message.checklist || message.view_once) {
+      if (!message || message.deleted_at || message.poll || message.checklist || message.event || message.view_once) {
         return done({ error: 'This message can\'t be forwarded' });
       }
       const list = Array.isArray(targets) ? targets.slice(0, MAX_FORWARD_TARGETS) : [];

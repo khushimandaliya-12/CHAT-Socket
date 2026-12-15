@@ -14,8 +14,11 @@ const { loadMessage, isBlocked } = require('../utils/messages');
 const { checkMedia } = require('../utils/media');
 const { EXPIRES_SQL, getTimer, startExpirySweeper } = require('../utils/disappearing');
 const { startScheduler } = require('../utils/scheduler');
+const { cleanEffect } = require('../utils/effects');
+const { maybeAutoReply } = require('../utils/status');
 const registerPollHandlers = require('./pollHandlers');
 const registerChecklistHandlers = require('./checklistHandlers');
+const registerEventHandlers = require('./eventHandlers');
 
 // ---------- ONLINE TRACKING ----------
 // Online kon che e server na sacha socket "room" mathi ganiye (user_5 room ma ketla tab khula che).
@@ -155,7 +158,7 @@ function initSocket(server) {
     //    file = /users/upload no javab { file_url, file_name, file_type, file_size }
     //    sender_id browser thi nahi levano, nahi to koi bija na naam thi message mokli shake.
     //    silent = samne vala ne notification nahi. view_once = photo ek j vaar khule (fakt photo file sathe)
-    socket.on('private_message', async ({ receiver_id, text, file, media, reply_to_id, client_id, silent, view_once } = {}, reply) => {
+    socket.on('private_message', async ({ receiver_id, text, file, media, reply_to_id, client_id, silent, view_once, effect } = {}, reply) => {
       const done = (result) => typeof reply === 'function' && reply(result);
       try {
         const receiverId = Number(receiver_id);
@@ -184,8 +187,8 @@ function initSocket(server) {
         // pehla DB ma SAVE karo, jethi refresh pachhi pan message rahe
         const [result] = await db.query(
           `INSERT INTO messages (sender_id, receiver_id, reply_to_id, text, file_url, file_name, file_type, file_size,
-                                 media_kind, media_url, media_w, media_h, delivered_at, silent, view_once, expires_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${EXPIRES_SQL})`,
+                                 media_kind, media_url, media_w, media_h, delivered_at, silent, view_once, effect, expires_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${EXPIRES_SQL})`,
           [
             me,
             receiverId,
@@ -202,6 +205,7 @@ function initSocket(server) {
             deliveredAt,
             Boolean(silent),
             Boolean(view_once),
+            cleanEffect(effect),
             timer,
             timer,
           ]
@@ -214,6 +218,8 @@ function initSocket(server) {
         io.to(`user_${me}`).emit('receive_message', { ...msg, client_id: client_id || null });
         attachLinkPreview(io, msg); // link hoy to preview pachhi aave
         done({ ok: true, id: msg.id });
+        // Samne valo "busy" status ma hoy ane auto-reply lakhyo hoy to jate javab
+        maybeAutoReply(io, me, receiverId).catch((err) => console.error('❌ Auto-reply error:', err.message));
       } catch (err) {
         console.error('❌ Message save error:', err.message);
         done({ error: 'Message could not be sent' });
@@ -259,6 +265,7 @@ function initSocket(server) {
     // 6b) Group poll: banavo / vote
     registerPollHandlers({ io, socket, me });
     registerChecklistHandlers({ io, socket, me });
+    registerEventHandlers({ io, socket, me });
 
     // 7) Voice / video call (signaling)
     registerCallHandlers({ io, socket, me, tabCount });

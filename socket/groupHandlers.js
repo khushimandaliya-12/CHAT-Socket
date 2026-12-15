@@ -3,6 +3,7 @@ const { MAX_TEXT } = require('../utils/limits');
 const { loadMessage } = require('../utils/messages');
 const { checkMedia } = require('../utils/media');
 const { EXPIRES_SQL, getTimer } = require('../utils/disappearing');
+const { cleanEffect } = require('../utils/effects');
 const { cleanReplyId, attachLinkPreview } = require('./messageActions');
 
 // Group chat na socket event. socket/index.js dar navi connection par aa function bolave.
@@ -42,7 +43,7 @@ function registerGroupHandlers({ io, socket, me, checkFile }) {
 
   // 2) Group message: { group_id, text, file?, media?, reply_to_id?, client_id? }, reply(ack) - private jevu j
   //    silent = members ne notification nahi
-  socket.on('group_message', async ({ group_id, text, file, media, reply_to_id, client_id, silent } = {}, reply) => {
+  socket.on('group_message', async ({ group_id, text, file, media, reply_to_id, client_id, silent, effect } = {}, reply) => {
     const done = (result) => typeof reply === 'function' && reply(result);
     try {
       const groupId = Number(group_id);
@@ -59,8 +60,8 @@ function registerGroupHandlers({ io, socket, me, checkFile }) {
 
       const [result] = await db.query(
         `INSERT INTO messages (sender_id, group_id, reply_to_id, text, file_url, file_name, file_type, file_size,
-                               media_kind, media_url, media_w, media_h, silent, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${EXPIRES_SQL})`,
+                               media_kind, media_url, media_w, media_h, silent, effect, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${EXPIRES_SQL})`,
         [
           me,
           groupId,
@@ -75,6 +76,7 @@ function registerGroupHandlers({ io, socket, me, checkFile }) {
           cleanMedia?.w ?? null,
           cleanMedia?.h ?? null,
           Boolean(silent),
+          cleanEffect(effect),
           timer,
           timer,
         ]

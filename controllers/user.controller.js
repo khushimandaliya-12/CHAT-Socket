@@ -1,6 +1,7 @@
 const { serverError } = require('../utils/http');
 const db = require('../config/db').promise(); // .promise() thi async/await vapri shakay
 const { loadMessages } = require('../utils/messages');
+const { ACTIVE_STATUS_SQL } = require('../utils/status');
 
 // GET /users  -> mara sivay badha users (password_hash kyarey bahar na mokalvo), dar user sathe:
 //   last_seen     = chhelle kyare online hato
@@ -13,6 +14,11 @@ async function listUsers(req, res) {
     const me = req.user.id;
     const [rows] = await db.query(
       `SELECT u.id, u.name, u.avatar_url, u.about, u.last_seen,
+              IF(${ACTIVE_STATUS_SQL}, u.status_emoji, NULL) AS status_emoji,
+              IF(${ACTIVE_STATUS_SQL}, u.status_text, NULL) AS status_text,
+              IF(${ACTIVE_STATUS_SQL}, u.status_until, NULL) AS status_until,
+              DATE_FORMAT(u.birthday, '%m-%d') AS birthday_day,
+              (MONTH(u.birthday) = MONTH(CURDATE()) AND DAY(u.birthday) = DAY(CURDATE())) AS birthday_today,
               EXISTS(SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = u.id) AS blocked,
               COALESCE(cs.muted, 0) AS muted, COALESCE(cs.archived, 0) AS archived, COALESCE(cs.locked, 0) AS locked,
               COALESCE(dt.seconds, 0) AS disappear_seconds,
@@ -42,6 +48,11 @@ async function listUsers(req, res) {
         avatar_url: r.avatar_url,
         about: r.about,
         last_seen: r.last_seen,
+        status_emoji: r.status_emoji, // 😊 chalu status (puro thayo hoy to null)
+        status_text: r.status_text,
+        status_until: r.status_until, // aa samay pachhi browser pan chhupave
+        birthday_day: r.birthday_day, // 🎂 "12-25" (mahino-divas; varsh bija ne nahi)
+        birthday_today: Boolean(r.birthday_today),
         blocked: Boolean(r.blocked),
         muted: Boolean(r.muted),
         archived: Boolean(r.archived),
@@ -94,20 +105,41 @@ const notifyUsersChanged = (req) => req.app.get('io').emit('users_changed');
 // GET /users/me -> mari profile
 async function getMe(req, res) {
   try {
-    const [[me]] = await db.query('SELECT id, name, avatar_url, about FROM users WHERE id = ?', [req.user.id]);
+    const [[me]] = await db.query(
+      `SELECT u.id, u.name, u.avatar_url, u.about, u.auto_reply, DATE_FORMAT(u.birthday, '%Y-%m-%d') AS birthday,
+              IF(${ACTIVE_STATUS_SQL}, u.status_emoji, NULL) AS status_emoji,
+              IF(${ACTIVE_STATUS_SQL}, u.status_text, NULL) AS status_text,
+              IF(${ACTIVE_STATUS_SQL}, u.status_until, NULL) AS status_until
+       FROM users u WHERE u.id = ?`,
+      [req.user.id]
+    );
     res.json(me);
   } catch (err) {
     serverError(res, err);
   }
 }
 
-// PATCH /users/me { about } -> "about" badlo (200 akshar sudhi)
+// PATCH /users/me { about?, birthday? } -> aavelu j badlo. about 200 akshar sudhi,
+// birthday = "YYYY-MM-DD" (bhutkaal ni tarikh) athva null (kadho)
 async function updateMe(req, res) {
   try {
-    const about = typeof req.body?.about === 'string' ? req.body.about.trim().slice(0, 200) : null;
-    await db.query('UPDATE users SET about = ? WHERE id = ?', [about || null, req.user.id]);
+    const sets = [];
+    const params = [];
+    if ('about' in (req.body || {})) {
+      const about = typeof req.body.about === 'string' ? req.body.about.trim().slice(0, 200) : '';
+      sets.push('about = ?');
+      params.push(about || null);
+    }
+    if ('birthday' in (req.body || {})) {
+      const b = req.body.birthday;
+      const valid = typeof b === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b) && !Number.isNaN(Date.parse(b)) && new Date(b) < new Date();
+      if (b && !valid) return res.status(400).json({ error: 'Pick a valid birthday' });
+      sets.push('birthday = ?');
+      params.push(b || null);
+    }
+    if (sets.length) await db.query(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`, [...params, req.user.id]);
     notifyUsersChanged(req);
-    getMe(req, res);
+    await getMe(req, res);
   } catch (err) {
     serverError(res, err);
   }

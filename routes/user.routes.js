@@ -6,6 +6,7 @@ const { listUsers, getMessages, getMe, updateMe, setAvatar, setBlock } = require
 const { uploadFile } = require('../controllers/upload.controller');
 const { getChatLock, setChatLockPin, verifyChatLockPin } = require('../controllers/chatLock.controller');
 const { pinLimiter } = require('../middleware/rateLimit');
+const { setStatus, clearStatus } = require('../controllers/status.controller');
 
 // Aa file na BADHA routes mate login jaruri (token vagar 401 aavse)
 router.use(requireAuth);
@@ -24,6 +25,10 @@ router.delete('/me/avatar', setAvatar);
 router.get('/me/chat-lock', getChatLock);
 router.put('/me/chat-lock', pinLimiter, setChatLockPin);
 router.post('/me/chat-lock/verify', pinLimiter, verifyChatLockPin);
+
+// Status + auto-reply
+router.put('/me/status', setStatus);
+router.delete('/me/status', clearStatus);
 
 // Block / unblock
 router.post('/:id/block', setBlock);
