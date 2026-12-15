@@ -13,7 +13,7 @@ async function listUsers(req, res) {
   try {
     const me = req.user.id;
     const [rows] = await db.query(
-      `SELECT u.id, u.name, u.avatar_url, u.about, u.last_seen,
+      `SELECT u.id, u.username, u.name, u.avatar_url, u.about, u.last_seen,
               IF(${ACTIVE_STATUS_SQL}, u.status_emoji, NULL) AS status_emoji,
               IF(${ACTIVE_STATUS_SQL}, u.status_text, NULL) AS status_text,
               IF(${ACTIVE_STATUS_SQL}, u.status_until, NULL) AS status_until,
@@ -44,6 +44,7 @@ async function listUsers(req, res) {
     res.json(
       rows.map((r) => ({
         id: r.id,
+        username: r.username, // be jan nu naam sarkhu hoy to @username thi farak pade (email bija ne nahi)
         name: r.name,
         avatar_url: r.avatar_url,
         about: r.about,
@@ -106,14 +107,14 @@ const notifyUsersChanged = (req) => req.app.get('io').emit('users_changed');
 async function getMe(req, res) {
   try {
     const [[me]] = await db.query(
-      `SELECT u.id, u.name, u.role, u.avatar_url, u.about, u.auto_reply, DATE_FORMAT(u.birthday, '%Y-%m-%d') AS birthday,
+      `SELECT u.id, u.username, u.name, u.email, u.email_verified_at IS NOT NULL AS email_verified, u.role, u.avatar_url, u.about, u.auto_reply, DATE_FORMAT(u.birthday, '%Y-%m-%d') AS birthday,
               IF(${ACTIVE_STATUS_SQL}, u.status_emoji, NULL) AS status_emoji,
               IF(${ACTIVE_STATUS_SQL}, u.status_text, NULL) AS status_text,
               IF(${ACTIVE_STATUS_SQL}, u.status_until, NULL) AS status_until
        FROM users u WHERE u.id = ?`,
       [req.user.id]
     );
-    res.json(me);
+    res.json({ ...me, email_verified: Boolean(me.email_verified) });
   } catch (err) {
     serverError(res, err);
   }

@@ -1,12 +1,13 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const bcrypt = require('bcrypt');
 const { serverError } = require('../utils/http');
 const db = require('../config/db').promise();
 const { UPLOAD_DIR } = require('../middleware/upload');
 const { loadMessage } = require('../utils/messages');
 const { deleteForEveryone } = require('../utils/deleteMessage');
+const { hashPassword } = require('../utils/password');
+const { clearAttempts } = require('../utils/loginLock');
 const { logActivity, ipOf } = require('../utils/activity');
 const { getSettings, updateSettings, MAX_UPLOAD_MB } = require('../utils/settings');
 
@@ -77,19 +78,20 @@ async function stats(req, res) {
 }
 
 // ---------- 2) Users ----------
-// GET /admin/users?q=naam
+// GET /admin/users?q=naam / username / email
 async function listUsers(req, res) {
   try {
     const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 100) : '';
     const [rows] = await db.query(
-      `SELECT u.id, u.name, u.role, u.avatar_url, u.created_at, u.last_seen, u.banned_at,
+      `SELECT u.id, u.username, u.name, u.email, u.role, u.avatar_url, u.created_at, u.last_seen, u.banned_at,
+              COALESCE(u.locked_until > NOW(), 0) AS locked,
               (SELECT COUNT(*) FROM messages m WHERE m.sender_id = u.id) AS message_count
-       FROM users u ${q ? 'WHERE u.name LIKE ?' : ''}
+       FROM users u ${q ? 'WHERE u.name LIKE ? OR u.username LIKE ? OR u.email LIKE ?' : ''}
        ORDER BY u.created_at DESC LIMIT 500`,
-      q ? [`%${q.replace(/[%_\\]/g, '\\$&')}%`] : []
+      q ? Array(3).fill(`%${q.replace(/[%_\\]/g, '\\$&')}%`) : []
     );
     const online = onlineIds(req);
-    res.json(rows.map((r) => ({ ...r, message_count: Number(r.message_count), online: online.has(r.id) })));
+    res.json(rows.map((r) => ({ ...r, locked: Boolean(r.locked), message_count: Number(r.message_count), online: online.has(r.id) })));
   } catch (err) {
     serverError(res, err);
   }
@@ -148,7 +150,8 @@ async function resetPassword(req, res) {
     const name = id && (await userName(id));
     if (!name) return res.status(404).json({ error: 'User not found' });
     const temp = crypto.randomBytes(9).toString('base64url').slice(0, 12); // 12 akshar, andaj na aave
-    await db.query('UPDATE users SET password_hash = ? WHERE id = ?', [await bcrypt.hash(temp, 10), id]);
+    await db.query('UPDATE users SET password_hash = ? WHERE id = ?', [await hashPassword(temp), id]);
+    await clearAttempts(id); // account lock hoy to khuli jaay
     await kickUser(req, id);
     log(req, 'reset_password', name);
     res.json({ temp_password: temp });

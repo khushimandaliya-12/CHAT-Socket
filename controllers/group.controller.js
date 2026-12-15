@@ -127,7 +127,7 @@ async function getGroupMessages(req, res) {
 
     const messages = await loadMessages('m.group_id = ?', [groupId], me);
     const [members] = await db.query(
-      `SELECT u.id, u.name, u.avatar_url, gm.role, gm.last_read_message_id
+      `SELECT u.id, u.username, u.name, u.avatar_url, gm.role, gm.last_read_message_id
        FROM group_members gm JOIN users u ON u.id = gm.user_id
        WHERE gm.group_id = ?
        ORDER BY gm.role = 'admin' DESC, u.name`,
