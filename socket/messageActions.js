@@ -109,8 +109,10 @@ function registerMessageActions({ io, socket, me, tabCount }) {
         return done({ error: `Messages can only be edited within ${EDIT_MINUTES} minutes` });
       }
       const clean = typeof text === 'string' ? text.trim() : '';
-      // GIF / sticker (text vagar) edit na thay
-      if (message.media && !message.text) return done({ error: 'This message can\'t be edited' });
+      // GIF / sticker (text vagar), poll ane checklist edit na thay
+      if ((message.media && !message.text) || message.poll || message.checklist) {
+        return done({ error: 'This message can\'t be edited' });
+      }
       if (!clean && !message.file_url && !message.media) return done({ error: 'Message can\'t be empty' });
       if (clean === message.text) return done({ ok: true });
 
@@ -217,7 +219,10 @@ function registerMessageActions({ io, socket, me, tabCount }) {
     const done = (result) => typeof reply === 'function' && reply(result);
     try {
       const message = await load(message_id);
-      if (!message || message.deleted_at) return done({ error: 'This message can\'t be forwarded' });
+      // Poll / checklist forward na thay (vote/tick bija group na hoy), view once photo pan nahi
+      if (!message || message.deleted_at || message.poll || message.checklist || message.view_once) {
+        return done({ error: 'This message can\'t be forwarded' });
+      }
       const list = Array.isArray(targets) ? targets.slice(0, MAX_FORWARD_TARGETS) : [];
       let sent = 0;
 

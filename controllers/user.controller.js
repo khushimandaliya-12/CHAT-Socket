@@ -14,7 +14,7 @@ async function listUsers(req, res) {
     const [rows] = await db.query(
       `SELECT u.id, u.name, u.avatar_url, u.about, u.last_seen,
               EXISTS(SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = u.id) AS blocked,
-              COALESCE(cs.muted, 0) AS muted, COALESCE(cs.archived, 0) AS archived,
+              COALESCE(cs.muted, 0) AS muted, COALESCE(cs.archived, 0) AS archived, COALESCE(cs.locked, 0) AS locked,
               COALESCE(dt.seconds, 0) AS disappear_seconds,
               m.id AS m_id, m.sender_id AS m_sender_id, m.text AS m_text,
               m.file_name AS m_file_name, m.file_type AS m_file_type, m.media_kind AS m_media_kind,
@@ -45,6 +45,7 @@ async function listUsers(req, res) {
         blocked: Boolean(r.blocked),
         muted: Boolean(r.muted),
         archived: Boolean(r.archived),
+        locked: Boolean(r.locked),
         disappear_seconds: Number(r.disappear_seconds) || 0,
         unread_count: Number(r.unread_count) || 0,
         last_message: r.m_id

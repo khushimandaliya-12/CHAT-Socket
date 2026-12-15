@@ -21,4 +21,16 @@ const registerLimiter = rateLimit({
   message: { error: 'Too many accounts created. Please try again later.' },
 });
 
-module.exports = { loginLimiter, registerLimiter };
+// Chat lock PIN: ek user 15 minute ma 10 KHOTA PIN (4 ank no PIN andaj thi na kholi shakay).
+// requireAuth pachhi j vaparvo (req.user joie).
+const pinLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  skipSuccessfulRequests: true,
+  keyGenerator: (req) => `pin:${req.user.id}`,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: 'Too many wrong PINs. Please wait 15 minutes and try again.' },
+});
+
+module.exports = { loginLimiter, registerLimiter, pinLimiter };

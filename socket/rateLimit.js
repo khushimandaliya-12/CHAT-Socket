@@ -5,6 +5,11 @@ const LIMITS = {
   group_message: [20, 10],
   edit_message: [20, 10],
   forward_message: [20, 10],
+  create_poll: [5, 30], // 30 second ma 5 poll
+  vote_poll: [30, 10],
+  create_checklist: [5, 30],
+  toggle_checklist_item: [40, 10],
+  add_checklist_item: [20, 10],
   typing: [40, 10],
   group_typing: [40, 10],
   'call:invite': [5, 30], // 30 second ma 5 call

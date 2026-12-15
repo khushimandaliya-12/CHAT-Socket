@@ -1,4 +1,6 @@
 const db = require('../config/db').promise();
+const { pollsFor } = require('./polls');
+const { checklistsFor } = require('./checklists');
 
 // Message ne browser ma mokalva layak banavo. Badhe (history, navo message, edit...) aa j vaparvanu,
 // jethi dar jagya e message no "aakar" ek sarkho rahe:
@@ -8,13 +10,14 @@ const db = require('../config/db').promise();
 //   link_preview { url, title, description, image, site }, starred (fakt history ma, "mane" mate)
 // "Badha mate delete" thayelo hoy to text/file/reactions kadhi nakho.
 
-// starred = true hoy to "?" (user id) mate star column umeray
-const selectSql = (starred) => `
-  SELECT ${starred ? 'EXISTS(SELECT 1 FROM message_stars s WHERE s.message_id = m.id AND s.user_id = ?) AS starred,' : ''}
+// forUser = true hoy to "mara mate" na column umeray: starred ane remind_at (banne mate "?" = user id)
+const selectSql = (forUser) => `
+  SELECT ${forUser ? `EXISTS(SELECT 1 FROM message_stars s WHERE s.message_id = m.id AND s.user_id = ?) AS starred,
+         (SELECT mr.remind_at FROM message_reminders mr WHERE mr.message_id = m.id AND mr.user_id = ?) AS remind_at,` : ''}
          m.id, m.sender_id, u.name AS sender_name, m.receiver_id, m.group_id, m.text,
          m.file_url, m.file_name, m.file_type, m.file_size, m.forwarded,
          m.delivered_at, m.seen_at, m.edited_at, m.deleted_at, m.created_at, m.expires_at,
-         m.pinned_at, m.pinned_by, m.link_preview,
+         m.pinned_at, m.pinned_by, m.link_preview, m.view_once, m.viewed_at, m.silent,
          m.media_kind, m.media_url, m.media_w, m.media_h,
          r.id AS r_id, r.sender_id AS r_sender_id, ru.name AS r_sender_name, r.text AS r_text,
          r.file_name AS r_file_name, r.file_type AS r_file_type, r.media_kind AS r_media_kind,
@@ -34,8 +37,11 @@ function parsePreview(raw) {
   }
 }
 
-function shape(row, reactions) {
+// extra = { reactions, poll, checklist } (alag table mathi, extrasFor)
+function shape(row, { reactions = [], poll = null, checklist = null } = {}) {
   const deleted = Boolean(row.deleted_at);
+  // View once: file no link KYAREY browser ne nahi (khali POST /messages/:id/view-once thi ek vaar)
+  const viewOnce = Boolean(row.view_once);
   return {
     id: row.id,
     sender_id: row.sender_id,
@@ -43,7 +49,7 @@ function shape(row, reactions) {
     receiver_id: row.receiver_id,
     group_id: row.group_id,
     text: deleted ? '' : row.text,
-    file_url: deleted ? null : row.file_url,
+    file_url: deleted || viewOnce ? null : row.file_url,
     file_name: deleted ? null : row.file_name,
     file_type: deleted ? null : row.file_type,
     file_size: deleted ? null : row.file_size,
@@ -77,6 +83,12 @@ function shape(row, reactions) {
           }
         : null,
     reactions: deleted ? [] : reactions,
+    poll: deleted ? null : poll, // group poll (utils/polls.js no aakar)
+    checklist: deleted ? null : checklist, // group checklist (utils/checklists.js no aakar)
+    view_once: viewOnce,
+    viewed_at: row.viewed_at || null, // view once photo kholayo e samay
+    silent: Boolean(row.silent), // samne vala ne notification nahi
+    remind_at: row.remind_at || null, // mane yaad apavvanu (fakt history ma, "mane" mate)
   };
 }
 
@@ -92,6 +104,12 @@ async function reactionsFor(ids) {
   return map;
 }
 
+// Message ids na reactions + poll + checklist ek sathe -> (id) => { reactions, poll, checklist }
+async function extrasFor(ids) {
+  const [reactions, polls, checklists] = await Promise.all([reactionsFor(ids), pollsFor(ids), checklistsFor(ids)]);
+  return (id) => ({ reactions: reactions[id] || [], poll: polls[id] || null, checklist: checklists[id] || null });
+}
+
 // where = "m.group_id = ?" jevu, me = je user mate (eno "mara mate delete" vala na aave)
 async function loadMessages(where, params, me) {
   const [rows] = await db.query(
@@ -100,18 +118,18 @@ async function loadMessages(where, params, me) {
        AND m.id NOT IN (SELECT message_id FROM message_hidden WHERE user_id = ?)
        AND (m.expires_at IS NULL OR m.expires_at > NOW()) -- samay puro: sweeper kadhe te pehla pan na batavo
      ORDER BY m.created_at, m.id`,
-    [me, ...params, me]
+    [me, me, ...params, me]
   );
-  const reactions = await reactionsFor(rows.map((r) => r.id));
-  return rows.map((r) => shape(r, reactions[r.id] || []));
+  const extras = await extrasFor(rows.map((r) => r.id));
+  return rows.map((r) => shape(r, extras(r.id)));
 }
 
 // Ek message (badha mate same, etle hidden check nathi)
 async function loadMessage(id) {
   const [rows] = await db.query(`${selectSql(false)} WHERE m.id = ?`, [id]);
   if (!rows.length) return null;
-  const reactions = await reactionsFor([id]);
-  return shape(rows[0], reactions[id] || []);
+  const extras = await extrasFor([id]);
+  return shape(rows[0], extras(id));
 }
 
 // Aa user aa message jovano adhikar dharave che? (private: sender/receiver, group: member)

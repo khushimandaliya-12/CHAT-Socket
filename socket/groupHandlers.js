@@ -41,7 +41,8 @@ function registerGroupHandlers({ io, socket, me, checkFile }) {
   };
 
   // 2) Group message: { group_id, text, file?, media?, reply_to_id?, client_id? }, reply(ack) - private jevu j
-  socket.on('group_message', async ({ group_id, text, file, media, reply_to_id, client_id } = {}, reply) => {
+  //    silent = members ne notification nahi
+  socket.on('group_message', async ({ group_id, text, file, media, reply_to_id, client_id, silent } = {}, reply) => {
     const done = (result) => typeof reply === 'function' && reply(result);
     try {
       const groupId = Number(group_id);
@@ -58,8 +59,8 @@ function registerGroupHandlers({ io, socket, me, checkFile }) {
 
       const [result] = await db.query(
         `INSERT INTO messages (sender_id, group_id, reply_to_id, text, file_url, file_name, file_type, file_size,
-                               media_kind, media_url, media_w, media_h, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${EXPIRES_SQL})`,
+                               media_kind, media_url, media_w, media_h, silent, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${EXPIRES_SQL})`,
         [
           me,
           groupId,
@@ -73,6 +74,7 @@ function registerGroupHandlers({ io, socket, me, checkFile }) {
           cleanMedia?.url ?? null,
           cleanMedia?.w ?? null,
           cleanMedia?.h ?? null,
+          Boolean(silent),
           timer,
           timer,
         ]

@@ -13,6 +13,9 @@ const { MAX_TEXT } = require('../utils/limits');
 const { loadMessage, isBlocked } = require('../utils/messages');
 const { checkMedia } = require('../utils/media');
 const { EXPIRES_SQL, getTimer, startExpirySweeper } = require('../utils/disappearing');
+const { startScheduler } = require('../utils/scheduler');
+const registerPollHandlers = require('./pollHandlers');
+const registerChecklistHandlers = require('./checklistHandlers');
 
 // ---------- ONLINE TRACKING ----------
 // Online kon che e server na sacha socket "room" mathi ganiye (user_5 room ma ketla tab khula che).
@@ -151,7 +154,8 @@ function initSocket(server) {
     //    reply = "malyu" no javab ({ ok, id } athva { error }); na aave to browser fari jode
     //    file = /users/upload no javab { file_url, file_name, file_type, file_size }
     //    sender_id browser thi nahi levano, nahi to koi bija na naam thi message mokli shake.
-    socket.on('private_message', async ({ receiver_id, text, file, media, reply_to_id, client_id } = {}, reply) => {
+    //    silent = samne vala ne notification nahi. view_once = photo ek j vaar khule (fakt photo file sathe)
+    socket.on('private_message', async ({ receiver_id, text, file, media, reply_to_id, client_id, silent, view_once } = {}, reply) => {
       const done = (result) => typeof reply === 'function' && reply(result);
       try {
         const receiverId = Number(receiver_id);
@@ -171,6 +175,7 @@ function initSocket(server) {
           return done({ error: media ? 'Invalid sticker or GIF' : 'Message is empty' });
         }
         const replyToId = await cleanReplyId(reply_to_id, { me, otherId: receiverId });
+        if (view_once && !cleanFile?.file_type.startsWith('image/')) return done({ error: 'Only photos can be view once' });
 
         // Samne valo atyare online hoy to message turant pahonchi jaay (✓✓), nahi to fakt ✓
         const deliveredAt = tabCount(receiverId) > 0 ? new Date() : null;
@@ -179,8 +184,8 @@ function initSocket(server) {
         // pehla DB ma SAVE karo, jethi refresh pachhi pan message rahe
         const [result] = await db.query(
           `INSERT INTO messages (sender_id, receiver_id, reply_to_id, text, file_url, file_name, file_type, file_size,
-                                 media_kind, media_url, media_w, media_h, delivered_at, expires_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${EXPIRES_SQL})`,
+                                 media_kind, media_url, media_w, media_h, delivered_at, silent, view_once, expires_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${EXPIRES_SQL})`,
           [
             me,
             receiverId,
@@ -195,6 +200,8 @@ function initSocket(server) {
             cleanMedia?.w ?? null,
             cleanMedia?.h ?? null,
             deliveredAt,
+            Boolean(silent),
+            Boolean(view_once),
             timer,
             timer,
           ]
@@ -249,6 +256,10 @@ function initSocket(server) {
     // 6) Message par kaam: react, edit, delete, forward
     registerMessageActions({ io, socket, me, tabCount });
 
+    // 6b) Group poll: banavo / vote
+    registerPollHandlers({ io, socket, me });
+    registerChecklistHandlers({ io, socket, me });
+
     // 7) Voice / video call (signaling)
     registerCallHandlers({ io, socket, me, tabCount });
 
@@ -268,6 +279,8 @@ function initSocket(server) {
 
   // Disappearing messages: samay puro thayela message aapo aap bhunso
   startExpirySweeper(io);
+  // Scheduled messages: samay aave tyare jate mokalo
+  startScheduler(io);
 
   return io;
 }

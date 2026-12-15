@@ -18,6 +18,12 @@ async function serveFile(req, res) {
     const fullPath = name && path.join(UPLOAD_DIR, name);
     if (!name || !fs.existsSync(fullPath)) return res.status(404).json({ error: 'File not found' });
 
+    // View once photo: link thi KYAREY nahi (mokalnar mate pan). Fakt POST /messages/:id/view-once thi ek vaar.
+    const [viewOnce] = await db.query('SELECT 1 FROM messages WHERE file_url = ? AND view_once = 1 LIMIT 1', [
+      `/uploads/${name}`,
+    ]);
+    if (viewOnce.length) return res.status(403).json({ error: 'This photo can only be viewed once in the chat' });
+
     const [rows] = await db.query(
       `SELECT file_name, file_type, media_kind FROM messages
        WHERE (file_url = ? OR media_url = ?)
