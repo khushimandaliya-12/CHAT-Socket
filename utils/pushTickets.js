@@ -3,7 +3,7 @@ const crypto = require('crypto');
 // ======================================================================
 //  Notification ni chitthi (page bandh hoy tyare phone pase login token nathi hotu).
 //  Server pote sahi (signature) kare che, thoda divas j chale, ane EK J kaam thay:
-//    photo -> mokalnar no photo jovo,  reply -> e j chat ma javab mokalvo
+//    photo -> mokalnar no photo jovo,  reply -> e j chat ma javab mokalvo / vanchelu karvu
 //  Aa chitthi thi login thatu nathi ane biju kai vanchatu nathi.
 // ======================================================================
 const VALID_MS = 2 * 24 * 60 * 60 * 1000;

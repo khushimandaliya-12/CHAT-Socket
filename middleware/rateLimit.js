@@ -77,13 +77,13 @@ const pinLimiter = rateLimit({
   message: { error: 'Too many wrong PINs. Please wait 15 minutes and try again.' },
 });
 
-// Notification mathi javab: ek IP thi minute ma 60
-const pushReplyLimiter = rateLimit({
+// Notification na button (Reply / Mark as read): ek IP thi minute ma 60
+const pushActionLimiter = rateLimit({
   windowMs: 60 * 1000,
   limit: 60,
   standardHeaders: 'draft-8',
   legacyHeaders: false,
-  message: { error: 'Too many messages. Please wait a minute.' },
+  message: { error: 'Too many requests. Please wait a minute.' },
 });
 
 // Nava loko shodhva: ek user 15 minute ma 200 (type karta vachche pan shodhay che). requireAuth pachhi j.
@@ -106,4 +106,4 @@ const contactRequestLimiter = rateLimit({
   message: { error: 'Too many chat requests. Please try again in an hour.' },
 });
 
-module.exports = { searchLimiter, contactRequestLimiter, pushReplyLimiter, loginLimiter, loginIpLimiter, registerLimiter, emailCodeLimiter, codeCheckLimiter, emailStatusLimiter, pinLimiter };
+module.exports = { searchLimiter, contactRequestLimiter, pushActionLimiter, loginLimiter, loginIpLimiter, registerLimiter, emailCodeLimiter, codeCheckLimiter, emailStatusLimiter, pinLimiter };
