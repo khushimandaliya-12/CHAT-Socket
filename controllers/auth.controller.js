@@ -153,4 +153,14 @@ async function logoutAll(req, res) {
   }
 }
 
-module.exports = { register, verifyRegistration, login, changePassword, logoutAll };
+// POST /auth/renew -> navo token (app kholti vakhte), jethi vaparta raho tya sudhi login puru na thay
+async function renew(req, res) {
+  try {
+    const [[row]] = await db.query('SELECT id, username, name, token_version FROM users WHERE id = ?', [req.user.id]);
+    res.json({ user: publicUser(row), token: createToken(row) });
+  } catch (err) {
+    serverError(res, err);
+  }
+}
+
+module.exports = { register, verifyRegistration, login, changePassword, logoutAll, renew };

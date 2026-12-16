@@ -1,6 +1,7 @@
 const db = require('../config/db').promise();
 const { MAX_TEXT } = require('../utils/limits');
 const { loadMessage } = require('../utils/messages');
+const { notifyMessage } = require('../utils/push');
 const { checkMedia } = require('../utils/media');
 const { EXPIRES_SQL, getTimer } = require('../utils/disappearing');
 const { cleanEffect } = require('../utils/effects');
@@ -84,6 +85,7 @@ function registerGroupHandlers({ io, socket, me, checkFile }) {
       const msg = await loadMessage(result.insertId);
       io.to(room(groupId)).except(`user_${me}`).emit('receive_message', msg);
       io.to(`user_${me}`).emit('receive_message', { ...msg, client_id: client_id || null });
+      notifyMessage(msg);
       done({ ok: true, id: msg.id });
       attachLinkPreview(io, msg);
       notifyMentions(groupId, msg).catch((err) => console.error('❌ Mention error:', err.message));

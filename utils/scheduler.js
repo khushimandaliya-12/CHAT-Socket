@@ -1,6 +1,7 @@
 const db = require('../config/db').promise();
 const { loadMessage, roomsOf, isBlocked, canAccess } = require('./messages');
 const { EXPIRES_SQL, getTimer } = require('./disappearing');
+const { notifyMessage } = require('./push');
 const { attachLinkPreview } = require('../socket/messageActions');
 
 // ---------- Scheduled messages ("pachhi mokalo") + message reminders ----------
@@ -38,6 +39,7 @@ async function deliver(io, row) {
   );
   const msg = await loadMessage(result.insertId);
   io.to(roomsOf(msg)).emit('receive_message', msg);
+  notifyMessage(msg);
   attachLinkPreview(io, msg);
 }
 

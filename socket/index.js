@@ -17,6 +17,7 @@ const { EXPIRES_SQL, getTimer, startExpirySweeper } = require('../utils/disappea
 const { startScheduler } = require('../utils/scheduler');
 const { cleanEffect } = require('../utils/effects');
 const { maybeAutoReply } = require('../utils/status');
+const { notifyMessage } = require('../utils/push');
 const registerPollHandlers = require('./pollHandlers');
 const registerChecklistHandlers = require('./checklistHandlers');
 const registerEventHandlers = require('./eventHandlers');
@@ -220,6 +221,7 @@ function initSocket(server) {
         // mokalnar na badha tab ne client_id sathe (kamchalau message badlva), samne vala ne vagar
         io.to(`user_${receiverId}`).except(`user_${me}`).emit('receive_message', msg);
         io.to(`user_${me}`).emit('receive_message', { ...msg, client_id: client_id || null });
+        notifyMessage(msg); // page bandh hoy to phone par notification
         attachLinkPreview(io, msg); // link hoy to preview pachhi aave
         done({ ok: true, id: msg.id });
         // Samne valo "busy" status ma hoy ane auto-reply lakhyo hoy to jate javab

@@ -4,6 +4,7 @@ const { isBlocked } = require('../utils/messages');
 const { TIMER_OPTIONS, setTimer } = require('../utils/disappearing');
 const { MAX_PENDING, MAX_AHEAD_DAYS } = require('../utils/scheduler');
 const { MAX_TEXT } = require('../utils/limits');
+const { readSounds, pickSounds } = require('../utils/sounds');
 const { pinHashOf } = require('./chatLock.controller');
 
 // URL na :type / :id thi chat oolkho ane adhikar tapaso.
@@ -27,7 +28,7 @@ async function resolveChat(req, res) {
   return { me, type, id };
 }
 
-// PUT /chats/:type/:id/settings { muted?, archived?, locked? } -> mari chat setting badlo
+// PUT /chats/:type/:id/settings { muted?, archived?, locked?, message_sound?, voice_sound?, video_sound? } -> mari chat setting badlo
 //   locked = chat lock (PIN pachhal). Lock karva pehla PIN banavelo joie.
 async function updateSettings(req, res) {
   try {
@@ -36,7 +37,7 @@ async function updateSettings(req, res) {
     const { me, type, id } = chat;
 
     const [[current]] = await db.query(
-      'SELECT muted, archived, locked FROM chat_settings WHERE user_id = ? AND chat_type = ? AND chat_id = ?',
+      'SELECT muted, archived, locked, message_sound, voice_sound, video_sound FROM chat_settings WHERE user_id = ? AND chat_type = ? AND chat_id = ?',
       [me, type, id]
     );
     const muted = typeof req.body?.muted === 'boolean' ? req.body.muted : Boolean(current?.muted);
@@ -46,12 +47,17 @@ async function updateSettings(req, res) {
       return res.status(400).json({ error: 'Set a chat lock PIN first' });
     }
 
+    const { changes, error } = readSounds(req.body);
+    if (error) return res.status(400).json({ error });
+    const settings = { muted, archived, locked, ...pickSounds(current), ...changes };
+
+    const columns = Object.keys(settings);
     await db.query(
-      `INSERT INTO chat_settings (user_id, chat_type, chat_id, muted, archived, locked) VALUES (?, ?, ?, ?, ?, ?)
-       ON DUPLICATE KEY UPDATE muted = VALUES(muted), archived = VALUES(archived), locked = VALUES(locked)`,
-      [me, type, id, muted, archived, locked]
+      `INSERT INTO chat_settings (user_id, chat_type, chat_id, ${columns.join(', ')}) VALUES (?)
+       ON DUPLICATE KEY UPDATE ${columns.map((c) => `${c} = VALUES(${c})`).join(', ')}`,
+      [[me, type, id, ...Object.values(settings)]]
     );
-    res.json({ muted, archived, locked });
+    res.json(settings);
   } catch (err) {
     serverError(res, err);
   }

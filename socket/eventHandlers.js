@@ -1,5 +1,6 @@
 const db = require('../config/db').promise();
 const { loadMessage, canAccess, roomsOf } = require('../utils/messages');
+const { notifyMessage } = require('../utils/push');
 const { eventsFor, cleanEvent, RSVP } = require('../utils/events');
 const { EXPIRES_SQL, getTimer } = require('../utils/disappearing');
 
@@ -45,6 +46,7 @@ function registerEventHandlers({ io, socket, me }) {
       const msg = await loadMessage(messageId);
       io.to(`group_${groupId}`).except(`user_${me}`).emit('receive_message', msg);
       io.to(`user_${me}`).emit('receive_message', { ...msg, client_id: client_id || null });
+      notifyMessage(msg);
       done({ ok: true, id: msg.id });
     } catch (err) {
       console.error('❌ Create event error:', err.message);

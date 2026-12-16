@@ -1,6 +1,7 @@
 const { MAX_TEXT } = require('../utils/limits');
 const db = require('../config/db').promise();
 const { loadMessage, canAccess, roomsOf, isBlocked } = require('../utils/messages');
+const { notifyMessage, notifyReaction } = require('../utils/push');
 const { getLinkPreview, firstUrl } = require('../utils/linkPreview');
 const { EXPIRES_SQL, getTimer } = require('../utils/disappearing');
 const { deleteForEveryone } = require('../utils/deleteMessage');
@@ -84,6 +85,7 @@ function registerMessageActions({ io, socket, me, tabCount }) {
             file_type: message.file_type,
             media_kind: message.media?.kind || null,
           });
+          notifyReaction(message, { userId: me, name: socket.user.name, emoji: value });
         }
       }
       const updated = await loadMessage(message.id);
@@ -233,6 +235,7 @@ function registerMessageActions({ io, socket, me, tabCount }) {
         );
         const copy = await loadMessage(result.insertId);
         io.to(roomsOf(copy)).emit('receive_message', copy);
+        notifyMessage(copy);
         if (copy.text && !copy.link_preview) attachLinkPreview(io, copy);
         sent += 1;
       }

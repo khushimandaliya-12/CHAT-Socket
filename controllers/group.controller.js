@@ -1,4 +1,5 @@
 const { serverError } = require('../utils/http');
+const { pickSounds } = require('../utils/sounds');
 const fs = require('fs');
 const db = require('../config/db').promise();
 const { loadMessages } = require('../utils/messages');
@@ -23,7 +24,7 @@ async function listGroups(req, res) {
     const me = req.user.id;
     const [rows] = await db.query(
       `SELECT g.id, g.name, g.avatar_url, g.created_by, gm.role,
-              COALESCE(cs.muted, 0) AS muted, COALESCE(cs.archived, 0) AS archived, COALESCE(cs.locked, 0) AS locked,
+              COALESCE(cs.muted, 0) AS muted, COALESCE(cs.archived, 0) AS archived, COALESCE(cs.locked, 0) AS locked, cs.message_sound, cs.voice_sound, cs.video_sound,
               COALESCE(dt.seconds, 0) AS disappear_seconds,
               (SELECT COUNT(*) FROM group_members WHERE group_id = g.id) AS member_count,
               (SELECT MIN(COALESCE(last_read_message_id, 0)) FROM group_members
@@ -52,6 +53,7 @@ async function listGroups(req, res) {
         muted: Boolean(r.muted),
         archived: Boolean(r.archived),
         locked: Boolean(r.locked),
+        ...pickSounds(r), // aa chat nu alag sound (null = default)
         disappear_seconds: Number(r.disappear_seconds) || 0,
         created_by: r.created_by,
         role: r.role,

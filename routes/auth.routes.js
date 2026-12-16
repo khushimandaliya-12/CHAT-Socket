@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { register, verifyRegistration, login, changePassword, logoutAll } = require('../controllers/auth.controller');
+const { register, verifyRegistration, login, changePassword, logoutAll, renew } = require('../controllers/auth.controller');
 const { requireMail, emailStatus, forgotPassword, resetPassword, changeEmail, verifyEmail } = require('../controllers/recovery.controller');
 const { loginLimiter, loginIpLimiter, registerLimiter, emailCodeLimiter, codeCheckLimiter, emailStatusLimiter } = require('../middleware/rateLimit');
 const { requireAuth } = require('../middleware/auth');
@@ -18,6 +18,7 @@ router.post('/reset-password', requireMail, codeCheckLimiter, resetPassword);
 // Login pachhi: password badlo (juno password andaj thi na try thay e mate limit) / badhe thi logout
 router.post('/change-password', requireAuth, loginLimiter, changePassword);
 router.post('/logout-all', requireAuth, logoutAll);
+router.post('/renew', requireAuth, renew);
 
 // Login pachhi: recovery email umero / badlo
 router.post('/email', requireAuth, requireMail, loginLimiter, emailCodeLimiter, changeEmail);

@@ -1,5 +1,6 @@
 const db = require('../config/db').promise();
 const { writeLogs } = require('../utils/callLogs');
+const { notifyCall } = require('../utils/push');
 
 // ======================================================================
 //  GROUP CALL (mesh: dar vyakti bija dar vyakti sathe sidho jodaay)
@@ -9,7 +10,7 @@ const { writeLogs } = require('../utils/callLogs');
 //  Nahi to be jana ek sathe aave tyare ek bija ni khabar chuki jay.
 // ======================================================================
 
-// { groupId: { type, startedBy, everJoined: Set, participants: Map(userId -> { name, socketId, joinedAt }),
+// { groupId: { name, type, startedBy, everJoined: Set, participants: Map(userId -> { name, socketId, joinedAt }),
 //              away: Map(userId -> { joinedAt, leftAt }), aloneTimer } }
 // away = refresh karyu / net gayu: kadach pachha aave, etle history haju lakhi nathi
 const groupCalls = new Map();
@@ -65,7 +66,9 @@ async function finishRoom(io, groupId, reason) {
   for (const [id, p] of room.away) logs.push(completedLog(room, groupId, id, p));
   await broadcastState(io, groupId);
   for (const id of await groupMemberIds(groupId)) {
-    if (!room.everJoined.has(id)) logs.push({ user_id: id, group_id: groupId, direction: 'in', type: room.type, status: 'missed' });
+    if (room.everJoined.has(id)) continue;
+    logs.push({ user_id: id, group_id: groupId, direction: 'in', type: room.type, status: 'missed' });
+    notifyCall(id, { chat: { type: 'group', id: groupId }, title: room.name, type: room.type, missed: true });
   }
   await writeLogs(io, logs);
 }
@@ -123,7 +126,7 @@ function registerGroupCallHandlers({ io, socket, me }) {
       return done({ error: `Group call is full (max ${MAX_PEOPLE})` });
     }
     if (isNew) {
-      room = { type: type === 'video' ? 'video' : 'audio', startedBy: me, everJoined: new Set(), participants: new Map(), away: new Map() };
+      room = { name: group.name, type: type === 'video' ? 'video' : 'audio', startedBy: me, everJoined: new Set(), participants: new Map(), away: new Map() };
       groupCalls.set(groupId, room);
     }
 
@@ -161,6 +164,7 @@ function registerGroupCallHandlers({ io, socket, me }) {
         from: me,
         name: socket.user.name,
       });
+      notifyCall(id, { chat: { type: 'group', id: groupId }, callerId: me, title: `${socket.user.name} @ ${group.name}`, type: room.type });
     }
   };
 

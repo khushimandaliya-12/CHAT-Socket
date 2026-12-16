@@ -1,5 +1,6 @@
 const db = require('../config/db').promise();
 const { loadMessage } = require('./messages');
+const { notifyMessage } = require('./push');
 const { EXPIRES_SQL, getTimer } = require('./disappearing');
 
 // ---------- Status + auto-reply ----------
@@ -29,6 +30,7 @@ async function maybeAutoReply(io, fromId, busyId) {
   );
   const msg = await loadMessage(result.insertId);
   io.to([`user_${fromId}`, `user_${busyId}`]).emit('receive_message', msg);
+  notifyMessage(msg);
 }
 
 module.exports = { ACTIVE_STATUS_SQL, maybeAutoReply };

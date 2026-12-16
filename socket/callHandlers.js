@@ -1,8 +1,9 @@
 const { isBlocked } = require('../utils/messages');
 const { secondsSince, writeLogs } = require('../utils/callLogs');
+const { canReach, notifyCall } = require('../utils/push');
 
 // ---------- 1-to-1 call: chalu call ni yaadi (history lakhva mate) ----------
-// key "callerId:receiverId" -> { caller, receiver, type, answeredAt, awayTimer }
+// key "callerId:receiverId" -> { caller, callerName, receiver, type, answeredAt, awayTimer }
 const directCalls = new Map();
 const RETURN_WAIT_MS = 20000; // vaat chalu hati ne refresh karyu / net gayu: aatlo samay pacha aavva ni raah
 const keyOf = (a, b) => `${a}:${b}`;
@@ -11,6 +12,10 @@ const keyOf = (a, b) => `${a}:${b}`;
 function finishDirect(io, call, how) {
   clearTimeout(call.awayTimer);
   directCalls.delete(keyOf(call.caller, call.receiver));
+  // Ring vagi pan upadyo nahi: phone par "Incoming call" ni jagya e "Missed call"
+  if (!call.answeredAt && how !== 'declined' && how !== 'busy') {
+    notifyCall(call.receiver, { chat: { type: 'user', id: call.caller }, title: call.callerName, type: call.type, missed: true });
+  }
   const base = { type: call.type };
   let callerStatus;
   let receiverStatus;
@@ -47,6 +52,13 @@ function registerCallHandlers({ io, socket, me, tabCount }) {
   // Aa user sathe no chalu 1-to-1 call (hu caller hou ke receiver)
   const directWith = (other) => directCalls.get(keyOf(me, other)) || directCalls.get(keyOf(other, me));
 
+  // Notification par tap kari ne app kholi: haju ring vagti hoy e call aa tab ma batavo
+  for (const call of directCalls.values()) {
+    if (call.receiver === me && !call.answeredAt) {
+      socket.emit('call:incoming', { from: call.caller, type: call.type, name: call.callerName });
+    }
+  }
+
   // 1) Call karvo: { to: userId, type: 'audio' | 'video' }
   socket.on('call:invite', async ({ to, type } = {}, reply) => {
     const done = (r) => typeof reply === 'function' && reply(r);
@@ -54,11 +66,13 @@ function registerCallHandlers({ io, socket, me, tabCount }) {
 
     if (!Number.isInteger(toId) || toId === me) return done({ error: 'Invalid user' });
     if (await isBlocked(me, toId)) return done({ error: "You can't call this user" });
-    if (tabCount(toId) === 0) return done({ error: 'User is offline' });
+    // Page bandh hoy pan phone par notification jai shake to ring vagva do
+    if (tabCount(toId) === 0 && !(await canReach(toId))) return done({ error: 'User is offline' });
 
     const callType = type === 'video' ? 'video' : 'audio';
-    directCalls.set(keyOf(me, toId), { caller: me, receiver: toId, type: callType, answeredAt: null });
+    directCalls.set(keyOf(me, toId), { caller: me, callerName: socket.user.name, receiver: toId, type: callType, answeredAt: null });
     sendTo(toId, 'call:incoming', { type: callType, name: socket.user.name });
+    notifyCall(toId, { chat: { type: 'user', id: me }, title: socket.user.name, type: callType });
     done({ ok: true });
   });
 
