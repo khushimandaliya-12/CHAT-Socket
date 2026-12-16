@@ -1,5 +1,5 @@
 const db = require('../config/db').promise();
-const { secondsSince, writeLogs } = require('../utils/callLogs');
+const { writeLogs } = require('../utils/callLogs');
 
 // ======================================================================
 //  GROUP CALL (mesh: dar vyakti bija dar vyakti sathe sidho jodaay)
@@ -9,11 +9,13 @@ const { secondsSince, writeLogs } = require('../utils/callLogs');
 //  Nahi to be jana ek sathe aave tyare ek bija ni khabar chuki jay.
 // ======================================================================
 
-// { groupId: { type, startedBy, everJoined: Set, participants: Map(userId -> { name, socketId, joinedAt }), aloneTimer } }
+// { groupId: { type, startedBy, everJoined: Set, participants: Map(userId -> { name, socketId, joinedAt }),
+//              away: Map(userId -> { joinedAt, leftAt }), aloneTimer } }
+// away = refresh karyu / net gayu: kadach pachha aave, etle history haju lakhi nathi
 const groupCalls = new Map();
 const MAX_PEOPLE = 6; // dar vyakti badha sathe jodaay, etle vadhu loko = vadhu load
 const NO_ONE_JOINED_MS = 60000; // call sharu karyo pan koi na aavyu
-const RETURN_WAIT_MS = 20000; // samne vala nu net gayu: aatlo samay pacha aavva ni raah
+const RETURN_WAIT_MS = 20000; // refresh karyu / net gayu: aatlo samay pacha aavva ni raah
 
 // Hu aa group no member chhu? (group nu naam pan aapo)
 async function groupOf(groupId, userId) {
@@ -40,13 +42,13 @@ async function broadcastState(io, groupId) {
   for (const id of memberIds) io.to(`user_${id}`).emit('call:group-state', state);
 }
 
-const completedLog = (room, groupId, userId, joinedAt) => ({
+const completedLog = (room, groupId, userId, { joinedAt, leftAt = Date.now() }) => ({
   user_id: userId,
   group_id: groupId,
   direction: room.startedBy === userId ? 'out' : 'in',
   type: room.type,
   status: 'completed',
-  duration_sec: secondsSince(joinedAt),
+  duration_sec: Math.round((leftAt - joinedAt) / 1000),
 });
 
 // Call puro: haju andar hoy emne bahar kadho, ane je kyarey na aavya emne "missed"
@@ -58,8 +60,9 @@ async function finishRoom(io, groupId, reason) {
   const logs = [];
   for (const [id, p] of room.participants) {
     io.to(p.socketId).emit('call:group-ended', { group_id: groupId, reason });
-    logs.push(completedLog(room, groupId, id, p.joinedAt));
+    logs.push(completedLog(room, groupId, id, p));
   }
+  for (const [id, p] of room.away) logs.push(completedLog(room, groupId, id, p));
   await broadcastState(io, groupId);
   for (const id of await groupMemberIds(groupId)) {
     if (!room.everJoined.has(id)) logs.push({ user_id: id, group_id: groupId, direction: 'in', type: room.type, status: 'missed' });
@@ -67,7 +70,7 @@ async function finishRoom(io, groupId, reason) {
   await writeLogs(io, logs);
 }
 
-// Ek j vyakti bachi hoy to kayam eklo na rahe: samay puro thay etle call bandh
+// Ek j vyakti (ke koi nahi) bachi hoy to kayam eklo na rahe: samay puro thay etle call bandh
 function watchAlone(io, groupId, ms, reason) {
   const room = groupCalls.get(groupId);
   clearTimeout(room.aloneTimer);
@@ -75,7 +78,7 @@ function watchAlone(io, groupId, ms, reason) {
   room.aloneTimer = setTimeout(() => finishRoom(io, groupId, reason).catch(logError), ms);
 }
 
-// Ek vyakti bahar. hungUp = jaate Leave dabavyu (nahi to net gayu / tab bandh, kadach pachho aave)
+// Ek vyakti bahar. hungUp = jaate Leave dabavyu (nahi to refresh / net gayu / tab bandh, kadach pachho aave)
 async function removeParticipant(io, groupId, userId, { hungUp }) {
   const room = groupCalls.get(groupId);
   const p = room.participants.get(userId);
@@ -83,15 +86,14 @@ async function removeParticipant(io, groupId, userId, { hungUp }) {
   for (const other of room.participants.values()) {
     io.to(other.socketId).emit('call:group-peer-left', { group_id: groupId, user_id: userId });
   }
-  const log = completedLog(room, groupId, userId, p.joinedAt);
-  const left = room.participants.size;
-  if (left === 0 || (left === 1 && hungUp)) {
+  if (!hungUp) room.away.set(userId, { joinedAt: p.joinedAt, leftAt: Date.now() });
+  if (hungUp && room.participants.size <= 1) {
     await finishRoom(io, groupId, 'ended'); // 1-to-1 ni jem: samne koi nathi to call puro
   } else {
     watchAlone(io, groupId, RETURN_WAIT_MS, 'ended');
     await broadcastState(io, groupId);
   }
-  await writeLogs(io, [log]);
+  if (hungUp) await writeLogs(io, [completedLog(room, groupId, userId, p)]);
 }
 
 function registerGroupCallHandlers({ io, socket, me }) {
@@ -104,12 +106,15 @@ function registerGroupCallHandlers({ io, socket, me }) {
 
   // Call sharu karo athva chalu call ma join thao: { group_id, type, rejoin } -> { ok, type, group_name, participants }
   //   participants = pehlethi andar che e loko (navo aavnar emne offer mokle)
-  //   rejoin = net pachhu aavyu; call puro thai gayo hoy to navo call sharu NA karo
+  //   rejoin = refresh pachhi / net pachhu aavyu; call puro thai gayo hoy to navo call sharu NA karo
   const join = async ({ group_id, type, rejoin }, done) => {
     const groupId = Number(group_id);
     const group = Number.isInteger(groupId) && (await groupOf(groupId, me));
     if (!group) return done({ error: 'You are not in this group' });
     if (!socket.connected) return; // raah ma tab bandh thai gayu
+
+    // Khali room (badha jata rahya, pachha aavva ni raah): navo call navesar sharu thay, jethi ring vage
+    if (!rejoin && groupCalls.get(groupId)?.participants.size === 0) await finishRoom(io, groupId, 'ended');
 
     let room = groupCalls.get(groupId);
     const isNew = !room;
@@ -118,7 +123,7 @@ function registerGroupCallHandlers({ io, socket, me }) {
       return done({ error: `Group call is full (max ${MAX_PEOPLE})` });
     }
     if (isNew) {
-      room = { type: type === 'video' ? 'video' : 'audio', startedBy: me, everJoined: new Set(), participants: new Map() };
+      room = { type: type === 'video' ? 'video' : 'audio', startedBy: me, everJoined: new Set(), participants: new Map(), away: new Map() };
       groupCalls.set(groupId, room);
     }
 
@@ -130,7 +135,9 @@ function registerGroupCallHandlers({ io, socket, me }) {
     }
     const existing = participantList(room);
     const others = [...room.participants.values()];
-    room.participants.set(me, { name: socket.user.name, socketId: socket.id, joinedAt: old?.joinedAt || Date.now() });
+    const joinedAt = (old || room.away.get(me))?.joinedAt || Date.now();
+    room.away.delete(me);
+    room.participants.set(me, { name: socket.user.name, socketId: socket.id, joinedAt });
     room.everJoined.add(me);
 
     // PEHLA mane javab, pachhi juna loko ne khabar (e have maro offer svikarshe)
@@ -190,7 +197,7 @@ function registerGroupCallHandlers({ io, socket, me }) {
     if (typeof reply !== 'function') return;
     try {
       const [rows] = await db.query('SELECT group_id FROM group_members WHERE user_id = ?', [me]);
-      const active = rows.filter((r) => groupCalls.has(r.group_id));
+      const active = rows.filter((r) => groupCalls.get(r.group_id)?.participants.size);
       reply(
         active.map(({ group_id }) => {
           const room = groupCalls.get(group_id);

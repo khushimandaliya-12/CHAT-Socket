@@ -2,12 +2,14 @@ const { isBlocked } = require('../utils/messages');
 const { secondsSince, writeLogs } = require('../utils/callLogs');
 
 // ---------- 1-to-1 call: chalu call ni yaadi (history lakhva mate) ----------
-// key "callerId:receiverId" -> { caller, receiver, type, answeredAt }
+// key "callerId:receiverId" -> { caller, receiver, type, answeredAt, awayTimer }
 const directCalls = new Map();
+const RETURN_WAIT_MS = 20000; // vaat chalu hati ne refresh karyu / net gayu: aatlo samay pacha aavva ni raah
 const keyOf = (a, b) => `${a}:${b}`;
 
 // 1-to-1 call puro: banne mate history. how = 'ended' | 'declined' | 'busy' | 'cancelled' | 'no_answer'
 function finishDirect(io, call, how) {
+  clearTimeout(call.awayTimer);
   directCalls.delete(keyOf(call.caller, call.receiver));
   const base = { type: call.type };
   let callerStatus;
@@ -83,6 +85,17 @@ function registerCallHandlers({ io, socket, me, tabCount }) {
     sendTo(Number(to), 'call:ended', {});
   });
 
+  // Refresh pachhi / net pachhu aavyu: e j call chalu rakho. { to, reload } -> { ok } athva { error }
+  //   reload = maru junu jodan gayu, hu navo offer mokalish
+  socket.on('call:resume', ({ to, reload } = {}, reply) => {
+    const done = (r) => typeof reply === 'function' && reply(r);
+    const call = directWith(Number(to));
+    if (!call?.answeredAt) return done({ error: 'Call ended' });
+    clearTimeout(call.awayTimer);
+    if (reload) sendTo(Number(to), 'call:peer-resumed', {});
+    done({ ok: true });
+  });
+
   // 3) WebRTC na technical sandesh (offer / answer / ice) - jem che tem aagal mokalo
   //    SURAKSHA: fakt tyare j aagal mokalo jyare banne kharekhar EK J call ma hoy.
   //    Nahi to bahar no koi "offer" mokli ne bija no awaaj/video chhupi ne sambhli shake.
@@ -93,14 +106,19 @@ function registerCallHandlers({ io, socket, me, tabCount }) {
     sendTo(toId, 'call:signal', { data });
   });
 
-  // Mara badha tab gaya ane call chalu hato -> samne vala ne "kapyo" + history
+  // Mara badha tab gaya: ring vagti hati to turant puro; vaat chalu hati to thodi raah (refresh hoy shake)
   socket.on('disconnect', () => {
     if (tabCount(me) > 0) return;
     for (const call of [...directCalls.values()]) {
       if (call.caller !== me && call.receiver !== me) continue;
       const other = call.caller === me ? call.receiver : call.caller;
-      finishDirect(io, call, 'ended');
-      io.to(`user_${other}`).emit('call:ended', { from: me });
+      const finish = () => {
+        finishDirect(io, call, 'ended');
+        io.to(`user_${other}`).emit('call:ended', { from: me });
+      };
+      clearTimeout(call.awayTimer);
+      if (call.answeredAt) call.awayTimer = setTimeout(finish, RETURN_WAIT_MS);
+      else finish();
     }
   });
 }
