@@ -2,6 +2,7 @@ const db = require('../config/db').promise();
 const { MAX_TEXT } = require('../utils/limits');
 const { loadMessage } = require('../utils/messages');
 const { notifyMessage } = require('../utils/push');
+const { markGroupRead } = require('../utils/readState');
 const { checkMedia } = require('../utils/media');
 const { EXPIRES_SQL, getTimer } = require('../utils/disappearing');
 const { cleanEffect } = require('../utils/effects');
@@ -101,24 +102,7 @@ function registerGroupHandlers({ io, socket, me, checkFile }) {
     try {
       const groupId = Number(group_id);
       if (!Number.isInteger(groupId)) return;
-      const [[last]] = await db.query('SELECT MAX(id) AS id FROM messages WHERE group_id = ?', [groupId]);
-      if (!last?.id) return;
-      // Message info mate: bija na je message haju na vanchya hoy e badha "vanchya" tarike nondho (samay sathe)
-      await db.query(
-        `INSERT IGNORE INTO message_reads (message_id, user_id)
-         SELECT m.id, ? FROM messages m
-         JOIN group_members gm ON gm.group_id = m.group_id AND gm.user_id = ?
-         WHERE m.group_id = ? AND m.sender_id <> ? AND m.id > COALESCE(gm.last_read_message_id, 0)`,
-        [me, me, groupId, me]
-      );
-      const [result] = await db.query(
-        `UPDATE group_members SET last_read_message_id = ?
-         WHERE group_id = ? AND user_id = ? AND (last_read_message_id IS NULL OR last_read_message_id < ?)`,
-        [last.id, groupId, me, last.id]
-      );
-      if (result.affectedRows) {
-        io.to(room(groupId)).emit('group_read', { group_id: groupId, user_id: me, last_read_message_id: last.id });
-      }
+      await markGroupRead(io, me, groupId);
     } catch (err) {
       console.error('❌ Group read error:', err.message);
     }

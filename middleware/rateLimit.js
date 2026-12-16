@@ -77,4 +77,13 @@ const pinLimiter = rateLimit({
   message: { error: 'Too many wrong PINs. Please wait 15 minutes and try again.' },
 });
 
-module.exports = { loginLimiter, loginIpLimiter, registerLimiter, emailCodeLimiter, codeCheckLimiter, emailStatusLimiter, pinLimiter };
+// Notification mathi javab: ek IP thi minute ma 60
+const pushReplyLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 60,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: 'Too many messages. Please wait a minute.' },
+});
+
+module.exports = { pushReplyLimiter, loginLimiter, loginIpLimiter, registerLimiter, emailCodeLimiter, codeCheckLimiter, emailStatusLimiter, pinLimiter };

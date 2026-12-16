@@ -85,7 +85,7 @@ function registerMessageActions({ io, socket, me, tabCount }) {
             file_type: message.file_type,
             media_kind: message.media?.kind || null,
           });
-          notifyReaction(message, { userId: me, name: socket.user.name, emoji: value });
+          notifyReaction(message, { userId: me, emoji: value });
         }
       }
       const updated = await loadMessage(message.id);

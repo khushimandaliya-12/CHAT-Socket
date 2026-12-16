@@ -18,6 +18,7 @@ const { startScheduler } = require('../utils/scheduler');
 const { cleanEffect } = require('../utils/effects');
 const { maybeAutoReply } = require('../utils/status');
 const { notifyMessage } = require('../utils/push');
+const { markSeen } = require('../utils/readState');
 const registerPollHandlers = require('./pollHandlers');
 const registerChecklistHandlers = require('./checklistHandlers');
 const registerEventHandlers = require('./eventHandlers');
@@ -238,17 +239,7 @@ function initSocket(server) {
       try {
         const otherId = Number(other_id);
         if (!Number.isInteger(otherId)) return;
-        const [rows] = await db.query(
-          'SELECT id, sender_id FROM messages WHERE sender_id = ? AND receiver_id = ? AND seen_at IS NULL',
-          [otherId, me]
-        );
-        if (!rows.length) return;
-        const seenAt = new Date();
-        await db.query(
-          'UPDATE messages SET seen_at = ?, delivered_at = COALESCE(delivered_at, ?) WHERE id IN (?)',
-          [seenAt, seenAt, rows.map((r) => r.id)]
-        );
-        notifyStatus(rows, { delivered_at: seenAt, seen_at: seenAt });
+        await markSeen(io, me, otherId);
       } catch (err) {
         console.error('❌ Seen error:', err.message);
       }

@@ -4,6 +4,7 @@ const { isBlocked } = require('../utils/messages');
 const { TIMER_OPTIONS, setTimer } = require('../utils/disappearing');
 const { MAX_PENDING, MAX_AHEAD_DAYS } = require('../utils/scheduler');
 const { MAX_TEXT } = require('../utils/limits');
+const { cleanText } = require('../utils/username');
 const { readSounds, pickSounds } = require('../utils/sounds');
 const { pinHashOf } = require('./chatLock.controller');
 
@@ -28,8 +29,9 @@ async function resolveChat(req, res) {
   return { me, type, id };
 }
 
-// PUT /chats/:type/:id/settings { muted?, archived?, locked?, message_sound?, voice_sound?, video_sound? } -> mari chat setting badlo
+// PUT /chats/:type/:id/settings { muted?, archived?, locked?, message_sound?, voice_sound?, video_sound?, nickname? } -> mari chat setting badlo
 //   locked = chat lock (PIN pachhal). Lock karva pehla PIN banavelo joie.
+//   nickname = contact nu me rakhelu naam (fakt private chat, fakt mane dekhay). Khali = asal naam.
 async function updateSettings(req, res) {
   try {
     const chat = await resolveChat(req, res);
@@ -37,7 +39,7 @@ async function updateSettings(req, res) {
     const { me, type, id } = chat;
 
     const [[current]] = await db.query(
-      'SELECT muted, archived, locked, message_sound, voice_sound, video_sound FROM chat_settings WHERE user_id = ? AND chat_type = ? AND chat_id = ?',
+      'SELECT muted, archived, locked, message_sound, voice_sound, video_sound, nickname FROM chat_settings WHERE user_id = ? AND chat_type = ? AND chat_id = ?',
       [me, type, id]
     );
     const muted = typeof req.body?.muted === 'boolean' ? req.body.muted : Boolean(current?.muted);
@@ -49,7 +51,13 @@ async function updateSettings(req, res) {
 
     const { changes, error } = readSounds(req.body);
     if (error) return res.status(400).json({ error });
-    const settings = { muted, archived, locked, ...pickSounds(current), ...changes };
+    let nickname = current?.nickname ?? null;
+    if ('nickname' in (req.body || {})) {
+      if (type !== 'user') return res.status(400).json({ error: 'Only contacts can have a saved name' });
+      nickname = cleanText(req.body.nickname) || null;
+      if (nickname?.length > 100) return res.status(400).json({ error: 'Name must be 100 characters or less' });
+    }
+    const settings = { muted, archived, locked, nickname, ...pickSounds(current), ...changes };
 
     const columns = Object.keys(settings);
     await db.query(
@@ -57,6 +65,7 @@ async function updateSettings(req, res) {
        ON DUPLICATE KEY UPDATE ${columns.map((c) => `${c} = VALUES(${c})`).join(', ')}`,
       [[me, type, id, ...Object.values(settings)]]
     );
+    if (nickname !== (current?.nickname ?? null)) req.app.get('io').to(`user_${me}`).emit('users_changed'); // mara bija phone ma pan navu naam
     res.json(settings);
   } catch (err) {
     serverError(res, err);

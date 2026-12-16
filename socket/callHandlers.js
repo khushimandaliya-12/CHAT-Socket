@@ -14,7 +14,7 @@ function finishDirect(io, call, how) {
   directCalls.delete(keyOf(call.caller, call.receiver));
   // Ring vagi pan upadyo nahi: phone par "Incoming call" ni jagya e "Missed call"
   if (!call.answeredAt && how !== 'declined' && how !== 'busy') {
-    notifyCall(call.receiver, { chat: { type: 'user', id: call.caller }, title: call.callerName, type: call.type, missed: true });
+    notifyCall(call.receiver, { chat: { type: 'user', id: call.caller }, type: call.type, missed: true });
   }
   const base = { type: call.type };
   let callerStatus;
@@ -72,7 +72,7 @@ function registerCallHandlers({ io, socket, me, tabCount }) {
     const callType = type === 'video' ? 'video' : 'audio';
     directCalls.set(keyOf(me, toId), { caller: me, callerName: socket.user.name, receiver: toId, type: callType, answeredAt: null });
     sendTo(toId, 'call:incoming', { type: callType, name: socket.user.name });
-    notifyCall(toId, { chat: { type: 'user', id: me }, title: socket.user.name, type: callType });
+    notifyCall(toId, { chat: { type: 'user', id: me }, type: callType });
     done({ ok: true });
   });
 

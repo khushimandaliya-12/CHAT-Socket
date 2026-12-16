@@ -1,8 +1,6 @@
 const db = require('../config/db').promise();
-const { loadMessage, roomsOf, isBlocked, canAccess } = require('./messages');
-const { EXPIRES_SQL, getTimer } = require('./disappearing');
-const { notifyMessage } = require('./push');
-const { attachLinkPreview } = require('../socket/messageActions');
+const { loadMessage, canAccess } = require('./messages');
+const { sendText } = require('./sendText');
 
 // ---------- Scheduled messages ("pachhi mokalo") + message reminders ----------
 // Browser /chats/:type/:id/scheduled thi save kare. Server dar thoda second e joi ne
@@ -15,33 +13,6 @@ const MAX_AHEAD_DAYS = 365;
 // Mokalnar ni najar thi chat: private ma "samne valo", group ma group
 const chatOf = (row) =>
   row.group_id ? { type: 'group', id: row.group_id } : { type: 'user', id: row.receiver_id };
-
-// Ek scheduled row mokalo. Haju mokli shakay? (group ma member / block nathi) - nahi to mokalnar ne kaho.
-async function deliver(io, row) {
-  const chat = chatOf(row);
-  const sender = row.sender_id;
-
-  if (chat.type === 'group') {
-    const [member] = await db.query('SELECT 1 FROM group_members WHERE group_id = ? AND user_id = ?', [chat.id, sender]);
-    if (!member.length) throw new Error('You are no longer in this group');
-  } else if (await isBlocked(sender, chat.id)) {
-    throw new Error('This user is blocked');
-  }
-
-  const online = (userId) => (io.sockets.adapter.rooms.get(`user_${userId}`)?.size || 0) > 0;
-  const deliveredAt = chat.type === 'user' && online(chat.id) ? new Date() : null;
-  const timer = await getTimer(chat.type, sender, chat.id);
-
-  const [result] = await db.query(
-    `INSERT INTO messages (sender_id, receiver_id, group_id, text, delivered_at, expires_at)
-     VALUES (?, ?, ?, ?, ?, ${EXPIRES_SQL})`,
-    [sender, row.receiver_id, row.group_id, row.text, deliveredAt, timer, timer]
-  );
-  const msg = await loadMessage(result.insertId);
-  io.to(roomsOf(msg)).emit('receive_message', msg);
-  notifyMessage(msg);
-  attachLinkPreview(io, msg);
-}
 
 // Samay aavela badha message mokalo
 async function sendDue(io) {
@@ -56,7 +27,7 @@ async function sendDue(io) {
 
     const chat = chatOf(row);
     try {
-      await deliver(io, row);
+      await sendText(io, { senderId: row.sender_id, chat, text: row.text });
     } catch (err) {
       io.to(`user_${row.sender_id}`).emit('message_error', { error: `Scheduled message not sent: ${err.message}` });
     }

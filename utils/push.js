@@ -1,7 +1,7 @@
 const crypto = require('crypto');
 const db = require('../config/db').promise();
 const { webpush, pushEnabled } = require('../config/push');
-const { photoLink } = require('./pushPhoto');
+const { photoLink, replyTicket } = require('./pushTickets');
 
 // ======================================================================
 //  Page bandh hoy tyare pan notification (Web Push).
@@ -54,7 +54,7 @@ async function removeSubscription(userId, endpoint) {
 async function devicesOf(userId) {
   if (!pushEnabled) return [];
   const [rows] = await db.query(
-    `SELECT p.id, p.endpoint, p.p256dh, p.auth FROM push_subscriptions p JOIN users u ON u.id = p.user_id
+    `SELECT p.id, p.endpoint, p.p256dh, p.auth, u.token_version FROM push_subscriptions p JOIN users u ON u.id = p.user_id
      WHERE p.user_id = ? AND p.token_version = u.token_version AND u.banned_at IS NULL`,
     [userId]
   );
@@ -62,17 +62,28 @@ async function devicesOf(userId) {
 }
 const canReach = async (userId) => (await devicesOf(userId)).length > 0;
 
-// Popup ma jeno photo batavvo e: { name, photo } (photo na hoy to sw.js naam no akshar dore)
-async function personOf({ type, id }) {
-  const table = type === 'group' ? 'chat_groups' : 'users';
-  const [[row]] = await db.query(`SELECT name, avatar_url FROM ${table} WHERE id = ?`, [id]);
+// Popup ma jenu naam / photo batavvo e: { name, photo } (photo na hoy to sw.js naam no akshar dore)
+// viewerId = popup jone jay che: ene contact nu potanu naam (nickname) rakhyu hoy to e j
+async function personOf({ type, id }, viewerId) {
+  const [[row]] =
+    type === 'group'
+      ? await db.query('SELECT name, avatar_url FROM chat_groups WHERE id = ?', [id])
+      : await db.query(
+          `SELECT COALESCE(cs.nickname, u.name) AS name, u.avatar_url FROM users u
+           LEFT JOIN chat_settings cs ON cs.user_id = ? AND cs.chat_type = 'user' AND cs.chat_id = u.id
+           WHERE u.id = ?`,
+          [viewerId, id]
+        );
   return row && { name: row.name, photo: photoLink(row.avatar_url) };
 }
 
-// note = { title, body, tag, chat?: { type, id }, person?, call? }. ttl = phone bandh hoy to ketli second sachvo
-async function pushTo(userId, note, { ttl = 24 * 60 * 60 } = {}) {
-  const payload = JSON.stringify({ ...note, body: String(note.body || '').slice(0, MAX_BODY) });
-  for (const d of await devicesOf(userId)) {
+// note = { title, body, tag, chat?: { type, id }, person?, call?, canReply? }. ttl = phone bandh hoy to ketli second sachvo
+async function pushTo(userId, { canReply, ...note }, { ttl = 24 * 60 * 60 } = {}) {
+  const devices = await devicesOf(userId);
+  if (!devices.length) return;
+  const reply = canReply ? replyTicket({ userId, version: devices[0].token_version, chat: note.chat }) : undefined;
+  const payload = JSON.stringify({ ...note, reply, body: String(note.body || '').slice(0, MAX_BODY) });
+  for (const d of devices) {
     webpush
       .sendNotification({ endpoint: d.endpoint, keys: { p256dh: d.p256dh, auth: d.auth } }, payload, { TTL: ttl, urgency: 'high' })
       .catch((err) => {
@@ -104,13 +115,14 @@ const mentions = (text, name) =>
 
 async function sendMessageNotes(msg) {
   if (!pushEnabled || msg.silent) return;
-  const person = await personOf({ type: 'user', id: msg.sender_id });
+  const sender = { type: 'user', id: msg.sender_id };
   if (!msg.group_id) {
     if (msg.receiver_id === msg.sender_id) return;
     const chat = { type: 'user', id: msg.sender_id };
     const { muted, locked } = await chatPrefs(msg.receiver_id, chat);
     if (muted) return;
-    const note = { title: msg.sender_name, body: textOf(msg), tag: `chat_user_${msg.sender_id}`, chat, person };
+    const person = await personOf(sender, msg.receiver_id);
+    const note = { title: person.name, body: textOf(msg), tag: `chat_user_${msg.sender_id}`, chat, person, canReply: true };
     await pushTo(msg.receiver_id, locked ? LOCKED_NOTE : note);
     return;
   }
@@ -125,28 +137,33 @@ async function sendMessageNotes(msg) {
     const { muted, locked } = await chatPrefs(m.id, chat);
     const mentioned = mentions(msg.text, m.name);
     if (muted && !mentioned) continue; // @mention mute ma pan aave
+    const person = await personOf(sender, m.id);
     const note = {
-      title: `${msg.sender_name}${mentioned ? ' mentioned you' : ''} @ ${m.group_name}`,
+      title: `${person.name}${mentioned ? ' mentioned you' : ''} @ ${m.group_name}`,
       body: textOf(msg),
       tag: `chat_group_${msg.group_id}`,
       chat,
       person,
+      canReply: true,
     };
     await pushTo(m.id, locked ? LOCKED_NOTE : note);
   }
 }
 
-async function sendReactionNote(msg, { userId, name, emoji }) {
+async function sendReactionNote(msg, { userId, emoji }) {
   const chat = msg.group_id ? { type: 'group', id: msg.group_id } : { type: 'user', id: userId };
   const { muted, locked } = await chatPrefs(msg.sender_id, chat);
   if (muted || locked) return;
-  const person = await personOf({ type: 'user', id: userId });
-  await pushTo(msg.sender_id, { title: name, body: `${emoji} reacted to: "${textOf(msg)}"`, tag: `react_${msg.id}`, chat, person });
+  const person = await personOf({ type: 'user', id: userId }, msg.sender_id);
+  await pushTo(msg.sender_id, { title: person.name, body: `${emoji} reacted to: "${textOf(msg)}"`, tag: `react_${msg.id}`, chat, person });
 }
 
 // chat = jenu call che (samne valo user / group), callerId = group ma kone sharu karyo. missed = ring puri thai, e j popup ni jagya e "Missed call"
-async function sendCallNote(userId, { chat, callerId, title, type, missed = false }) {
+async function sendCallNote(userId, { chat, callerId, type, missed = false }) {
   const { locked } = await chatPrefs(userId, chat);
+  const target = await personOf(chat, userId);
+  const caller = callerId ? await personOf({ type: 'user', id: callerId }, userId) : null;
+  const title = caller ? `${caller.name} @ ${target.name}` : target.name;
   const kind = type === 'video' ? 'video call' : 'voice call';
   const icon = type === 'video' ? '📹' : '📞';
   const note = {
@@ -155,7 +172,7 @@ async function sendCallNote(userId, { chat, callerId, title, type, missed = fals
     tag: `call_${chat.type}_${chat.id}`,
     call: !missed,
     chat: locked ? undefined : chat,
-    person: locked ? undefined : await personOf(callerId ? { type: 'user', id: callerId } : chat),
+    person: locked ? undefined : caller || target,
   };
   await pushTo(userId, note, missed ? undefined : { ttl: 30 });
 }
