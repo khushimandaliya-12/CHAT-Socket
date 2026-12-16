@@ -11,7 +11,8 @@ const registerCallHandlers = require('./callHandlers');
 const registerGroupCallHandlers = require('./groupCallHandlers');
 const { socketRateLimit } = require('./rateLimit');
 const { MAX_TEXT } = require('../utils/limits');
-const { loadMessage, isBlocked } = require('../utils/messages');
+const { loadMessage } = require('../utils/messages');
+const { chatRefusal } = require('../utils/contacts');
 const { checkMedia } = require('../utils/media');
 const { EXPIRES_SQL, getTimer, startExpirySweeper } = require('../utils/disappearing');
 const { startScheduler } = require('../utils/scheduler');
@@ -169,9 +170,9 @@ function initSocket(server) {
       try {
         const receiverId = Number(receiver_id);
         if (!Number.isInteger(receiverId)) return done({ error: 'Invalid user' });
-        // Block hoy (koi pan baju thi) to message nahi jaay; mokalnar ne khabar aapo
-        if (await isBlocked(me, receiverId)) {
-          const error = 'You can\'t message this user (blocked)';
+        // Contact na hoy ke block hoy (koi pan baju thi) to message nahi jaay; mokalnar ne khabar aapo
+        const error = await chatRefusal(me, receiverId);
+        if (error) {
           socket.emit('message_error', { error });
           return done({ error });
         }
@@ -249,7 +250,7 @@ function initSocket(server) {
     //    Fakt samne vala na room ma mokalo. "Kon type kare che" token mathi (me), browser thi nahi.
     socket.on('typing', async ({ receiver_id, typing } = {}) => {
       const receiverId = Number(receiver_id);
-      if (!Number.isInteger(receiverId) || (await isBlocked(me, receiverId))) return;
+      if (!Number.isInteger(receiverId) || (await chatRefusal(me, receiverId))) return;
       io.to(`user_${receiverId}`).emit('typing', { user_id: me, typing: Boolean(typing) });
     });
 

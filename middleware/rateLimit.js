@@ -86,4 +86,24 @@ const pushReplyLimiter = rateLimit({
   message: { error: 'Too many messages. Please wait a minute.' },
 });
 
-module.exports = { pushReplyLimiter, loginLimiter, loginIpLimiter, registerLimiter, emailCodeLimiter, codeCheckLimiter, emailStatusLimiter, pinLimiter };
+// Nava loko shodhva: ek user 15 minute ma 200 (type karta vachche pan shodhay che). requireAuth pachhi j.
+const searchLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 200,
+  keyGenerator: (req) => `search:${req.user.id}`,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: 'Too many searches. Please wait 15 minutes and try again.' },
+});
+
+// Chat request: ek user kalak ma 40 (ajanya loko ne spam na thay). requireAuth pachhi j.
+const contactRequestLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 40,
+  keyGenerator: (req) => `request:${req.user.id}`,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: 'Too many chat requests. Please try again in an hour.' },
+});
+
+module.exports = { searchLimiter, contactRequestLimiter, pushReplyLimiter, loginLimiter, loginIpLimiter, registerLimiter, emailCodeLimiter, codeCheckLimiter, emailStatusLimiter, pinLimiter };

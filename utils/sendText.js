@@ -1,5 +1,6 @@
 const db = require('../config/db').promise();
-const { loadMessage, roomsOf, isBlocked } = require('./messages');
+const { loadMessage, roomsOf } = require('./messages');
+const { chatRefusal } = require('./contacts');
 const { EXPIRES_SQL, getTimer } = require('./disappearing');
 const { notifyMessage } = require('./push');
 const { attachLinkPreview } = require('../socket/messageActions');
@@ -14,8 +15,9 @@ async function sendText(io, { senderId, chat, text }) {
   if (isGroup) {
     const [member] = await db.query('SELECT 1 FROM group_members WHERE group_id = ? AND user_id = ?', [chat.id, senderId]);
     if (!member.length) throw refused('You are no longer in this group');
-  } else if (await isBlocked(senderId, chat.id)) {
-    throw refused('This user is blocked');
+  } else {
+    const reason = await chatRefusal(senderId, chat.id);
+    if (reason) throw refused(reason);
   }
 
   const online = (io.sockets.adapter.rooms.get(`user_${chat.id}`)?.size || 0) > 0;

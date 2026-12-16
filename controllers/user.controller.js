@@ -3,8 +3,52 @@ const { readSounds, pickSounds } = require('../utils/sounds');
 const db = require('../config/db').promise(); // .promise() thi async/await vapri shakay
 const { loadMessages } = require('../utils/messages');
 const { ACTIVE_STATUS_SQL } = require('../utils/status');
+const { removeRequest } = require('../utils/contacts');
 
-// GET /users  -> mara sivay badha users (password_hash kyarey bahar na mokalvo), dar user sathe:
+// Naam ni chhabi: group na sathi mate pan aatlu j
+const cardOf = (r) => ({
+  id: r.id,
+  username: r.username, // be jan nu naam sarkhu hoy to @username thi farak pade (email bija ne nahi)
+  name: r.name,
+  nickname: r.nickname, // me rakhelu naam (fakt mane male)
+  avatar_url: r.avatar_url,
+  contact: Boolean(r.contact),
+});
+
+// Contact ni chat: setting, status ane chhello message
+const chatOf = (r) => ({
+  about: r.about,
+  last_seen: r.last_seen,
+  status_emoji: r.status_emoji, // 😊 chalu status (puro thayo hoy to null)
+  status_text: r.status_text,
+  status_until: r.status_until, // aa samay pachhi browser pan chhupave
+  birthday_day: r.birthday_day, // 🎂 "12-25" (mahino-divas; varsh bija ne nahi)
+  birthday_today: Boolean(r.birthday_today),
+  blocked: Boolean(r.blocked),
+  muted: Boolean(r.muted),
+  archived: Boolean(r.archived),
+  locked: Boolean(r.locked),
+  ...pickSounds(r), // aa chat nu alag sound (null = default)
+  disappear_seconds: Number(r.disappear_seconds) || 0,
+  unread_count: Number(r.unread_count) || 0,
+  last_message: r.m_id
+    ? {
+        id: r.m_id,
+        sender_id: r.m_sender_id,
+        text: r.m_text,
+        file_name: r.m_file_name,
+        file_type: r.m_file_type,
+        media_kind: r.m_media_kind || null,
+        delivered_at: r.m_delivered_at,
+        seen_at: r.m_seen_at,
+        deleted_at: r.m_deleted_at,
+        created_at: r.m_created_at,
+      }
+    : null,
+});
+
+// GET /users  -> mara contact (password_hash kyarey bahar na mokalvo), dar user sathe:
+//   contact       = true: chat list ma aave. false: fakt mara group ma che, etle naam / photo j (baki mahiti nahi)
 //   last_seen     = chhelle kyare online hato
 //   last_message  = mara ane ena vacche no chhello message (sidebar ma preview + tick mate)
 //   unread_count  = ene mane mokalela, me haju na joyela message
@@ -21,7 +65,7 @@ async function listUsers(req, res) {
               DATE_FORMAT(u.birthday, '%m-%d') AS birthday_day,
               (MONTH(u.birthday) = MONTH(CURDATE()) AND DAY(u.birthday) = DAY(CURDATE())) AS birthday_today,
               EXISTS(SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = u.id) AS blocked,
-              COALESCE(cs.muted, 0) AS muted, COALESCE(cs.archived, 0) AS archived, COALESCE(cs.locked, 0) AS locked, cs.message_sound, cs.voice_sound, cs.video_sound, cs.nickname,
+              c.id IS NOT NULL AS contact, COALESCE(cs.muted, 0) AS muted, COALESCE(cs.archived, 0) AS archived, COALESCE(cs.locked, 0) AS locked, cs.message_sound, cs.voice_sound, cs.video_sound, cs.nickname,
               COALESCE(dt.seconds, 0) AS disappear_seconds,
               m.id AS m_id, m.sender_id AS m_sender_id, m.text AS m_text,
               m.file_name AS m_file_name, m.file_type AS m_file_type, m.media_kind AS m_media_kind,
@@ -30,6 +74,7 @@ async function listUsers(req, res) {
               (SELECT COUNT(*) FROM messages
                 WHERE sender_id = u.id AND receiver_id = ? AND seen_at IS NULL AND id NOT IN (SELECT message_id FROM message_hidden WHERE user_id = ?)) AS unread_count
        FROM users u
+       LEFT JOIN contacts c ON c.user_low = LEAST(?, u.id) AND c.user_high = GREATEST(?, u.id) AND c.accepted_at IS NOT NULL
        LEFT JOIN chat_settings cs ON cs.user_id = ? AND cs.chat_type = 'user' AND cs.chat_id = u.id
        LEFT JOIN disappearing_timers dt ON dt.user_low = LEAST(?, u.id) AND dt.user_high = GREATEST(?, u.id)
        LEFT JOIN messages m ON m.id = (
@@ -38,45 +83,16 @@ async function listUsers(req, res) {
          ORDER BY created_at DESC, id DESC LIMIT 1
        )
        WHERE u.id <> ?
+         AND (c.id IS NOT NULL OR u.id IN (SELECT mate.user_id FROM group_members mine
+                                           JOIN group_members mate ON mate.group_id = mine.group_id WHERE mine.user_id = ?))
        ORDER BY m.created_at IS NULL, m.created_at DESC, u.name`,
-      [me, me, me, me, me, me, me, me, me, me]
+      Array(13).fill(me)
     );
 
     res.json(
       rows.map((r) => ({
-        id: r.id,
-        username: r.username, // be jan nu naam sarkhu hoy to @username thi farak pade (email bija ne nahi)
-        name: r.name,
-        nickname: r.nickname, // me rakhelu naam (fakt mane male)
-        avatar_url: r.avatar_url,
-        about: r.about,
-        last_seen: r.last_seen,
-        status_emoji: r.status_emoji, // 😊 chalu status (puro thayo hoy to null)
-        status_text: r.status_text,
-        status_until: r.status_until, // aa samay pachhi browser pan chhupave
-        birthday_day: r.birthday_day, // 🎂 "12-25" (mahino-divas; varsh bija ne nahi)
-        birthday_today: Boolean(r.birthday_today),
-        blocked: Boolean(r.blocked),
-        muted: Boolean(r.muted),
-        archived: Boolean(r.archived),
-        locked: Boolean(r.locked),
-        ...pickSounds(r), // aa chat nu alag sound (null = default)
-        disappear_seconds: Number(r.disappear_seconds) || 0,
-        unread_count: Number(r.unread_count) || 0,
-        last_message: r.m_id
-          ? {
-              id: r.m_id,
-              sender_id: r.m_sender_id,
-              text: r.m_text,
-              file_name: r.m_file_name,
-              file_type: r.m_file_type,
-              media_kind: r.m_media_kind || null,
-              delivered_at: r.m_delivered_at,
-              seen_at: r.m_seen_at,
-              deleted_at: r.m_deleted_at,
-              created_at: r.m_created_at,
-            }
-          : null,
+        ...cardOf(r),
+        ...(r.contact && chatOf(r)),
       }))
     );
   } catch (err) {
@@ -176,6 +192,8 @@ async function setBlock(req, res) {
     if (!Number.isInteger(other) || other === me) return res.status(400).json({ error: 'Invalid user' });
     if (req.method === 'POST') {
       await db.query('INSERT IGNORE INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)', [me, other]);
+      // Emni sathe ni baki chat request pan jay
+      if (await removeRequest(me, other)) req.app.get('io').to([`user_${me}`, `user_${other}`]).emit('contacts_changed');
     } else {
       await db.query('DELETE FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?', [me, other]);
     }

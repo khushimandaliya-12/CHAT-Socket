@@ -77,7 +77,7 @@ async function personOf({ type, id }, viewerId) {
   return row && { name: row.name, photo: photoLink(row.avatar_url) };
 }
 
-// note = { title, body, tag, chat?: { type, id }, person?, call?, canReply? }. ttl = phone bandh hoy to ketli second sachvo
+// note = { title, body, tag, chat?: { type, id }, page?: 'requests' (tap thi shu khule), person?, call?, canReply? }. ttl = phone bandh hoy to ketli second sachvo
 async function pushTo(userId, { canReply, ...note }, { ttl = 24 * 60 * 60 } = {}) {
   const devices = await devicesOf(userId);
   if (!devices.length) return;
@@ -177,6 +177,19 @@ async function sendCallNote(userId, { chat, callerId, type, missed = false }) {
   await pushTo(userId, note, missed ? undefined : { ttl: 30 });
 }
 
+// Chat request aavi / mari request sweekarai
+async function sendContactNote(userId, { fromId, accepted }) {
+  const chat = { type: 'user', id: fromId };
+  const person = await personOf(chat, userId);
+  await pushTo(userId, {
+    title: person.name,
+    body: accepted ? '✅ Accepted your chat request' : '👋 Sent you a chat request',
+    tag: `request_${fromId}`,
+    ...(accepted ? { chat } : { page: 'requests' }),
+    person,
+  });
+}
+
 // Notification mokalva ma bhool thay to pan message / call atakvo na joie
 const safely = (fn) => (...args) => fn(...args).catch((err) => console.error('❌ Push error:', err.message));
 
@@ -187,4 +200,5 @@ module.exports = {
   notifyMessage: safely(sendMessageNotes),
   notifyReaction: safely(sendReactionNote),
   notifyCall: safely(sendCallNote),
+  notifyContact: safely(sendContactNote),
 };

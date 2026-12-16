@@ -1,6 +1,6 @@
 const { serverError } = require('../utils/http');
 const db = require('../config/db').promise();
-const { isBlocked } = require('../utils/messages');
+const { chatRefusal } = require('../utils/contacts');
 const { TIMER_OPTIONS, setTimer } = require('../utils/disappearing');
 const { MAX_PENDING, MAX_AHEAD_DAYS } = require('../utils/scheduler');
 const { MAX_TEXT } = require('../utils/limits');
@@ -111,10 +111,8 @@ async function setDisappearing(req, res) {
     if (!TIMER_OPTIONS.includes(seconds)) return res.status(400).json({ error: 'Invalid timer' });
 
     if (type === 'user') {
-      if (id === me) return res.status(400).json({ error: 'Invalid chat' });
-      const [rows] = await db.query('SELECT 1 FROM users WHERE id = ?', [id]);
-      if (!rows.length) return res.status(404).json({ error: 'User not found' });
-      if (await isBlocked(me, id)) return res.status(403).json({ error: 'You can\'t change this chat (blocked)' });
+      const refusal = await chatRefusal(me, id);
+      if (refusal) return res.status(403).json({ error: refusal });
     }
 
     await setTimer(type, me, id, seconds);
@@ -175,10 +173,8 @@ async function createScheduled(req, res) {
     if (delay > MAX_AHEAD_DAYS * 24 * 3600) return res.status(400).json({ error: `Pick a time within ${MAX_AHEAD_DAYS} days` });
 
     if (type === 'user') {
-      if (id === me) return res.status(400).json({ error: 'Invalid chat' });
-      const [rows] = await db.query('SELECT 1 FROM users WHERE id = ?', [id]);
-      if (!rows.length) return res.status(404).json({ error: 'User not found' });
-      if (await isBlocked(me, id)) return res.status(403).json({ error: 'You can\'t message this user (blocked)' });
+      const refusal = await chatRefusal(me, id);
+      if (refusal) return res.status(403).json({ error: refusal });
     }
 
     const [[{ n }]] = await db.query('SELECT COUNT(*) AS n FROM scheduled_messages WHERE sender_id = ?', [me]);

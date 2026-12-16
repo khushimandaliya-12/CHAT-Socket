@@ -1,6 +1,7 @@
 const { MAX_TEXT } = require('../utils/limits');
 const db = require('../config/db').promise();
-const { loadMessage, canAccess, roomsOf, isBlocked } = require('../utils/messages');
+const { loadMessage, canAccess, roomsOf } = require('../utils/messages');
+const { chatRefusal } = require('../utils/contacts');
 const { notifyMessage, notifyReaction } = require('../utils/push');
 const { getLinkPreview, firstUrl } = require('../utils/linkPreview');
 const { EXPIRES_SQL, getTimer } = require('../utils/disappearing');
@@ -204,8 +205,7 @@ function registerMessageActions({ io, socket, me, tabCount }) {
           const [rows] = await db.query('SELECT 1 FROM group_members WHERE group_id = ? AND user_id = ?', [id, me]);
           if (!rows.length) continue; // member nathi
         } else {
-          const [rows] = await db.query('SELECT 1 FROM users WHERE id = ?', [id]);
-          if (!rows.length || id === me || (await isBlocked(me, id))) continue; // block hoy to nahi
+          if (await chatRefusal(me, id)) continue; // contact nathi / block
         }
 
         const deliveredAt = !isGroup && tabCount(id) > 0 ? new Date() : null;

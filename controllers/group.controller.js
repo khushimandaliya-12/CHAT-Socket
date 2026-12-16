@@ -3,6 +3,9 @@ const { pickSounds } = require('../utils/sounds');
 const fs = require('fs');
 const db = require('../config/db').promise();
 const { loadMessages } = require('../utils/messages');
+const { allContacts } = require('../utils/contacts');
+
+const CONTACTS_ONLY = 'You can only add your contacts. Send them a chat request first';
 
 // Socket.io bin/www ma app.set('io', io) thi male. Group bane/badlay tyare live khabar aapva.
 const getIo = (req) => req.app.get('io');
@@ -93,9 +96,7 @@ async function createGroup(req, res) {
 
   const conn = await db.getConnection();
   try {
-    // Fakt sacha users j umeray
-    const [found] = await conn.query('SELECT id FROM users WHERE id IN (?)', [memberIds]);
-    if (found.length !== memberIds.length) return res.status(400).json({ error: 'No users found' });
+    if (!(await allContacts(me, memberIds))) return res.status(403).json({ error: CONTACTS_ONLY });
 
     // Group + members ek sathe (transaction): vachche bhool thay to kai j save na thay
     await conn.beginTransaction();
@@ -241,14 +242,13 @@ async function addMembers(req, res) {
     const ids = Array.isArray(req.body?.member_ids) ? [...new Set(req.body.member_ids.map(Number))] : [];
     const valid = ids.filter((id) => Number.isInteger(id));
     if (!valid.length) return res.status(400).json({ error: 'Select members' });
-    const [found] = await db.query('SELECT id FROM users WHERE id IN (?)', [valid]);
-    if (!found.length) return res.status(400).json({ error: 'No users found' });
+    if (!(await allContacts(req.user.id, valid))) return res.status(403).json({ error: CONTACTS_ONLY });
 
     await db.query('INSERT IGNORE INTO group_members (group_id, user_id, role) VALUES ?', [
-      found.map((u) => [groupId, u.id, 'member']),
+      valid.map((id) => [groupId, id, 'member']),
     ]);
     const io = getIo(req);
-    for (const u of found) io.in(`user_${u.id}`).socketsJoin(`group_${groupId}`);
+    for (const id of valid) io.in(`user_${id}`).socketsJoin(`group_${groupId}`);
     await notifyGroup(req, groupId);
     res.json({ ok: true });
   } catch (err) {

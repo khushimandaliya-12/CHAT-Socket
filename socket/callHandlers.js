@@ -1,4 +1,4 @@
-const { isBlocked } = require('../utils/messages');
+const { chatRefusal } = require('../utils/contacts');
 const { secondsSince, writeLogs } = require('../utils/callLogs');
 const { canReach, notifyCall } = require('../utils/push');
 
@@ -65,7 +65,8 @@ function registerCallHandlers({ io, socket, me, tabCount }) {
     const toId = Number(to);
 
     if (!Number.isInteger(toId) || toId === me) return done({ error: 'Invalid user' });
-    if (await isBlocked(me, toId)) return done({ error: "You can't call this user" });
+    const error = await chatRefusal(me, toId);
+    if (error) return done({ error });
     // Page bandh hoy pan phone par notification jai shake to ring vagva do
     if (tabCount(toId) === 0 && !(await canReach(toId))) return done({ error: 'User is offline' });
 
