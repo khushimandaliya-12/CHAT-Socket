@@ -1,6 +1,6 @@
 const { serverError } = require('../utils/http');
 const { pickSounds } = require('../utils/sounds');
-const fs = require('fs');
+const storage = require('../utils/storage');
 const db = require('../config/db').promise();
 const { loadMessages } = require('../utils/messages');
 const { allContacts } = require('../utils/contacts');
@@ -221,7 +221,7 @@ async function setGroupAvatar(req, res) {
   try {
     const groupId = await requireAdmin(req, res);
     if (!groupId) {
-      if (req.file) fs.unlink(req.file.path, () => {}); // admin nathi -> upload thayeli photo kadhi nakho
+      if (req.file) await storage.remove(req.file.filename); // admin nathi -> upload thayeli photo kadhi nakho
       return;
     }
     const url = req.file ? `/uploads/${req.file.filename}` : null;

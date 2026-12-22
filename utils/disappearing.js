@@ -1,7 +1,6 @@
-const fs = require('fs');
-const path = require('path');
 const db = require('../config/db').promise();
-const { UPLOAD_DIR, storedName } = require('../middleware/upload');
+const { storedName } = require('../middleware/upload');
+const storage = require('./storage');
 const { roomsOf } = require('./messages');
 
 // ---------- Disappearing messages ----------
@@ -62,7 +61,7 @@ async function sweepExpired(io) {
       [url, url, url]
     );
     const name = storedName(url);
-    if (!used.c && name) fs.unlink(path.join(UPLOAD_DIR, name), () => {});
+    if (!used.c && name) await storage.remove(name);
   }
 
   // Room pramane bhega kari ne ek j event

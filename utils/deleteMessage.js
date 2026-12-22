@@ -1,8 +1,7 @@
-const fs = require('fs');
-const path = require('path');
 const db = require('../config/db').promise();
 const { roomsOf } = require('./messages');
-const { UPLOAD_DIR, storedName } = require('../middleware/upload');
+const { storedName } = require('../middleware/upload');
+const storage = require('./storage');
 
 // "Badha mate delete": text / file / media kadho, reactions kadho, badha ne "delete thayo" mokalo.
 // Mokalnar (socket/messageActions.js) ane admin (report par) banne aa j vapre.
@@ -43,7 +42,7 @@ async function deleteForEveryone(io, message) {
             + (SELECT COUNT(*) FROM user_stickers WHERE file_url = ?) AS c`,
       [row.file_url, row.file_url, row.file_url]
     );
-    if (!used.c) fs.unlink(path.join(UPLOAD_DIR, name), () => {});
+    if (!used.c) await storage.remove(name);
   }
   return true;
 }

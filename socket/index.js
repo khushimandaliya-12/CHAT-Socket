@@ -1,9 +1,8 @@
 const { Server } = require('socket.io');
 const db = require('../config/db').promise();
 const { verifyToken } = require('../utils/token');
-const fs = require('fs');
-const path = require('path');
-const { UPLOAD_DIR, storedName } = require('../middleware/upload');
+const { storedName } = require('../middleware/upload');
+const storage = require('../utils/storage');
 const { allowedOrigins } = require('../config/cors');
 const registerGroupHandlers = require('./groupHandlers');
 const { registerMessageActions, cleanReplyId, attachLinkPreview } = require('./messageActions');
@@ -34,19 +33,19 @@ const OFFLINE_DELAY_MS = Number(process.env.PRESENCE_OFFLINE_DELAY_MS) || 4000;
 const offlineTimers = new Map(); // { userId: timer } - offline jaher karva raah jovay che
 
 // Browser e mokleli file ni details check karo:
-//  - file kharekhar uploads folder ma hovi joie (koi bahar no link na muki shake)
+//  - file kharekhar upload thayeli hovi joie (koi bahar no link na muki shake)
 //  - file AA j user e upload kareli hovi joie (naam "<userId>-..." thi sharu thay)
-function checkFile(file, me) {
+async function checkFile(file, me) {
   const name = storedName(file?.file_url);
   if (!name || !name.startsWith(`${me}-`)) return null;
-  const fullPath = path.join(UPLOAD_DIR, name);
-  if (!fs.existsSync(fullPath)) return null;
+  const stat = await storage.stat(name);
+  if (!stat) return null;
   const type = String(file.file_type || '');
   return {
     file_url: `/uploads/${name}`,
     file_name: String(file.file_name || name).slice(0, 255),
     file_type: /^[\w.+-]+\/[\w.+-]+$/.test(type) ? type.slice(0, 100) : 'application/octet-stream',
-    file_size: fs.statSync(fullPath).size, // size browser par bharoso rakhya vagar, disk mathi
+    file_size: stat.size, // size browser par bharoso rakhya vagar, sachi file mathi
   };
 }
 
@@ -178,7 +177,7 @@ function initSocket(server) {
         }
         const cleanText = typeof text === 'string' ? text.trim() : '';
         if (cleanText.length > MAX_TEXT) return done({ error: `Message is too long (max ${MAX_TEXT} characters)` });
-        const cleanFile = checkFile(file, me);
+        const cleanFile = await checkFile(file, me);
         const cleanMedia = await checkMedia(media, me);
         // text, file ke media (GIF/sticker), ek to joie j
         if (!cleanText && !cleanFile && !cleanMedia) {

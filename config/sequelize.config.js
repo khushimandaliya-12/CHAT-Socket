@@ -1,12 +1,14 @@
 // sequelize-cli aa file vanche che. DB ni details .env mathi aave (code ma password nahi rakhvano)
-require('dotenv').config();
+const { host, port, user, password, database, ssl } = require('./dbOptions');
 
 const db = {
-  username: process.env.DB_USER,
-  password: process.env.DB_PASSWORD,
-  database: process.env.DB_NAME,
-  host: process.env.DB_HOST,
+  username: user,
+  password,
+  database,
+  host,
+  port,
   dialect: 'mysql',
+  dialectOptions: ssl ? { ssl } : {},
 };
 
 module.exports = {

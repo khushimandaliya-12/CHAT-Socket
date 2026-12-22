@@ -1,8 +1,7 @@
 const { serverError } = require('../utils/http');
-const fs = require('fs');
-const path = require('path');
 const db = require('../config/db').promise();
-const { UPLOAD_DIR, storedName } = require('../middleware/upload');
+const { storedName } = require('../middleware/upload');
+const storage = require('../utils/storage');
 
 // Aa type browser ma j khule (photo, video, audio, pdf, txt). Baki badhi file download thay.
 const INLINE_TYPES = /^(image|audio|video)\/|^application\/pdf$|^text\/plain$/;
@@ -15,8 +14,7 @@ async function serveFile(req, res) {
   try {
     const me = req.user.id;
     const name = storedName(`/uploads/${req.params.name}`);
-    const fullPath = name && path.join(UPLOAD_DIR, name);
-    if (!name || !fs.existsSync(fullPath)) return res.status(404).json({ error: 'File not found' });
+    if (!name) return res.status(404).json({ error: 'File not found' });
 
     // View once photo: link thi KYAREY nahi (mokalnar mate pan). Fakt POST /messages/:id/view-once thi ek vaar.
     const [viewOnce] = await db.query('SELECT 1 FROM messages WHERE file_url = ? AND view_once = 1 LIMIT 1', [
@@ -66,7 +64,7 @@ async function serveFile(req, res) {
     } else {
       res.attachment(originalName); // download thay, sacha naam sathe
     }
-    res.sendFile(fullPath);
+    await storage.send(res, name);
   } catch (err) {
     serverError(res, err);
   }

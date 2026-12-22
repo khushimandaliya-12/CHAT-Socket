@@ -1,11 +1,8 @@
-require('dotenv').config();
 const mysql = require('mysql2');
+const dbOptions = require('./dbOptions');
 
 const pool = mysql.createPool({
-  host: process.env.DB_HOST,
-  user: process.env.DB_USER,
-  password: process.env.DB_PASSWORD,
-  database: process.env.DB_NAME,
+  ...dbOptions,
   charset: 'utf8mb4',
   connectionLimit: 10,
 });
@@ -16,7 +13,7 @@ pool.getConnection((err, connection) => {
     console.error('❌ MySQL connection failed:', err.message);
     return;
   }
-  console.log('✅ MySQL connected:', process.env.DB_NAME);
+  console.log('✅ MySQL connected:', dbOptions.database);
   connection.release();
 });
 

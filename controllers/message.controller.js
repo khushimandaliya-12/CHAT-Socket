@@ -1,9 +1,8 @@
 const { serverError } = require('../utils/http');
 const db = require('../config/db').promise();
-const fs = require('fs');
-const path = require('path');
 const { loadMessage, canAccess, roomsOf } = require('../utils/messages');
-const { UPLOAD_DIR, storedName } = require('../middleware/upload');
+const { storedName } = require('../middleware/upload');
+const storage = require('../utils/storage');
 
 // POST /messages/:id/star -> star karo / hatavo (toggle). Javab: { starred }
 async function toggleStar(req, res) {
@@ -110,15 +109,15 @@ async function openViewOnce(req, res) {
     if (!claim.affectedRows) return res.status(410).json({ error: 'This photo was already opened' });
 
     const name = storedName(row.file_url);
-    const fullPath = name && path.join(UPLOAD_DIR, name);
     const [[{ viewed_at }]] = await db.query('SELECT viewed_at FROM messages WHERE id = ?', [id]);
     req.app.get('io').to(roomsOf(row)).emit('message_updated', { id, viewed_at });
-    if (!fullPath || !fs.existsSync(fullPath)) return res.status(410).json({ error: 'This photo is no longer available' });
+    if (!name || !(await storage.stat(name))) return res.status(410).json({ error: 'This photo is no longer available' });
 
     res.set('Cache-Control', 'no-store'); // browser cache ma pan na rahe
     res.set('X-Content-Type-Options', 'nosniff');
     res.type(row.file_type);
-    res.sendFile(fullPath, () => fs.unlink(fullPath, () => {})); // mokalya pachhi (safal ke nahi) bhunso
+    await storage.send(res, name);
+    await storage.remove(name); // mokalya pachhi (safal ke nahi) bhunso
   } catch (err) {
     serverError(res, err);
   }

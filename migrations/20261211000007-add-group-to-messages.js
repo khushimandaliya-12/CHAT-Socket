@@ -1,5 +1,7 @@
 'use strict';
 
+const { addForeignKeyColumn } = require('../utils/migrationHelpers');
+
 // messages table ma group_id: group no message hoy to group_id bharay ane receiver_id NULL rahe.
 // Private message ma pehla jem j receiver_id bharay ane group_id NULL.
 module.exports = {
@@ -8,7 +10,7 @@ module.exports = {
       type: Sequelize.INTEGER,
       allowNull: true,
     });
-    await queryInterface.addColumn('messages', 'group_id', {
+    await addForeignKeyColumn(queryInterface, 'messages', 'group_id', {
       type: Sequelize.INTEGER,
       allowNull: true,
       after: 'receiver_id',

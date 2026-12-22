@@ -52,7 +52,7 @@ function registerGroupHandlers({ io, socket, me, checkFile }) {
       if (!Number.isInteger(groupId) || !(await isMember(groupId))) return done({ error: 'You are not in this group' });
       const cleanText = typeof text === 'string' ? text.trim() : '';
       if (cleanText.length > MAX_TEXT) return done({ error: `Message is too long (max ${MAX_TEXT} characters)` });
-      const cleanFile = checkFile(file, me);
+      const cleanFile = await checkFile(file, me);
       const cleanMedia = await checkMedia(media, me);
       if (!cleanText && !cleanFile && !cleanMedia) {
         return done({ error: media ? 'Invalid sticker or GIF' : 'Message is empty' });

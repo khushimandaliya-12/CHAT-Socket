@@ -1,9 +1,7 @@
-const fs = require('fs');
-const path = require('path');
 const crypto = require('crypto');
 const { serverError } = require('../utils/http');
 const db = require('../config/db').promise();
-const { UPLOAD_DIR } = require('../middleware/upload');
+const storage = require('../utils/storage');
 const { loadMessage } = require('../utils/messages');
 const { deleteForEveryone } = require('../utils/deleteMessage');
 const { hashPassword } = require('../utils/password');
@@ -25,15 +23,6 @@ const onlineIds = (req) =>
   new Set(
     [...io(req).sockets.adapter.rooms.keys()].map((r) => r.match(/^user_(\d+)$/)?.[1]).filter(Boolean).map(Number)
   );
-// Uploads folder ni files: [{ name, size, mtime }]
-const uploadFiles = () =>
-  fs.existsSync(UPLOAD_DIR)
-    ? fs
-        .readdirSync(UPLOAD_DIR)
-        .map((name) => ({ name, stat: fs.statSync(path.join(UPLOAD_DIR, name)) }))
-        .filter((f) => f.stat.isFile())
-        .map((f) => ({ name: f.name, size: f.stat.size, mtime: f.stat.mtime }))
-    : [];
 
 // ---------- 1) Dashboard ----------
 // GET /admin/stats
@@ -60,7 +49,7 @@ async function stats(req, res) {
       return { day, count: byDay[day] || 0 };
     });
 
-    const files = uploadFiles();
+    const files = await storage.list();
     res.json({
       users: Number(counts.users),
       online: onlineIds(req).size,
@@ -319,7 +308,7 @@ const CLEANUP_MIN_AGE_MS = 24 * 3600 * 1000; // haju mokali na hoy evi navi file
 async function listFiles(req, res) {
   try {
     const used = await usedFileNames();
-    const files = uploadFiles()
+    const files = (await storage.list())
       .map((f) => ({ ...f, used: used.has(f.name) }))
       .sort((a, b) => b.size - a.size);
     const unused = files.filter((f) => !f.used && Date.now() - new Date(f.mtime).getTime() > CLEANUP_MIN_AGE_MS);
@@ -340,9 +329,9 @@ async function cleanupFiles(req, res) {
     const used = await usedFileNames();
     let count = 0;
     let bytes = 0;
-    for (const f of uploadFiles()) {
+    for (const f of await storage.list()) {
       if (used.has(f.name) || Date.now() - new Date(f.mtime).getTime() <= CLEANUP_MIN_AGE_MS) continue;
-      fs.unlinkSync(path.join(UPLOAD_DIR, f.name));
+      await storage.remove(f.name);
       count += 1;
       bytes += f.size;
     }

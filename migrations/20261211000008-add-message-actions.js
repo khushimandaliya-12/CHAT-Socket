@@ -1,5 +1,7 @@
 'use strict';
 
+const { addForeignKeyColumn } = require('../utils/migrationHelpers');
+
 // Message par thata kaam (reply, edit, delete, forward, react) mate:
 //   messages.reply_to_id = kaya message no jawab che
 //   messages.edited_at   = chhelle kyare sudharyo
@@ -9,7 +11,7 @@
 //   message_hidden       = "mara mate delete" (fakt e user ne na dekhay)
 module.exports = {
   up: async (queryInterface, Sequelize) => {
-    await queryInterface.addColumn('messages', 'reply_to_id', {
+    await addForeignKeyColumn(queryInterface, 'messages', 'reply_to_id', {
       type: Sequelize.INTEGER,
       allowNull: true,
       after: 'group_id',

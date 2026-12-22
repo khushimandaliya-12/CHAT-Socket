@@ -31,9 +31,10 @@ if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
 
 var app = express();
 
-// Cloudflare tunnel (athva bijo proxy) aapna j computer par chale che: tyare j "X-Forwarded-For" par bharoso,
-// jethi sacha user no IP male (login limit mate). Bahar thi koi khoto IP lakhi na shake.
-app.set('trust proxy', 'loopback');
+// Aapni aagal proxy hoy to j "X-Forwarded-For" par bharoso, jethi sacha user no IP male (login limit mate).
+//   Local / tunnel: khali = fakt aa j computer no proxy. Live (Render): TRUST_PROXY = vachche ketla proxy che.
+// "true" (badha par bharoso) kyarey nahi, nahi to bahar thi koi khoto IP lakhi shake.
+app.set('trust proxy', Number(process.env.TRUST_PROXY) || 'loopback');
 
 // SURAKSHA headers (helmet): clickjacking, MIME sniffing vagere sathe bachav.
 // crossOriginResourcePolicy: React biji URL par hoy (dev) to pan photo/file aapna server thi le.

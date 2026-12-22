@@ -1,14 +1,10 @@
 const { serverError } = require('../utils/http');
-const fs = require('fs');
-const path = require('path');
 const db = require('../config/db').promise();
-const { UPLOAD_DIR, storedName } = require('../middleware/upload');
+const { storedName } = require('../middleware/upload');
+const storage = require('../utils/storage');
 
 // Ek user vadhu ma vadhu ketla sticker save kari shake
 const MAX_STICKERS = 60;
-
-// Disk parthi file kadho (error aave to chalse)
-const removeFile = (name) => name && fs.unlink(path.join(UPLOAD_DIR, name), () => {});
 
 // GET /stickers -> mara saved sticker, navo pehla
 async function listStickers(req, res) {
@@ -30,7 +26,7 @@ async function addSticker(req, res) {
     const me = req.user.id;
     const [[count]] = await db.query('SELECT COUNT(*) AS c FROM user_stickers WHERE user_id = ?', [me]);
     if (count.c >= MAX_STICKERS) {
-      removeFile(req.file.filename); // limit puri, upload thayeli file pan kadhi nakho
+      await storage.remove(req.file.filename); // limit puri, upload thayeli file pan kadhi nakho
       return res.status(400).json({ error: `You can save up to ${MAX_STICKERS} stickers` });
     }
     const fileUrl = `/uploads/${req.file.filename}`;
@@ -38,7 +34,7 @@ async function addSticker(req, res) {
     const [[row]] = await db.query('SELECT id, file_url, created_at FROM user_stickers WHERE id = ?', [result.insertId]);
     res.status(201).json(row);
   } catch (err) {
-    removeFile(req.file.filename);
+    await storage.remove(req.file.filename);
     serverError(res, err);
   }
 }
@@ -60,7 +56,7 @@ async function deleteSticker(req, res) {
             + (SELECT COUNT(*) FROM user_stickers WHERE file_url = ?) AS c`,
       [sticker.file_url, sticker.file_url, sticker.file_url]
     );
-    if (!used.c) removeFile(storedName(sticker.file_url));
+    if (!used.c) await storage.remove(storedName(sticker.file_url));
     res.json({ ok: true });
   } catch (err) {
     serverError(res, err);

@@ -1,7 +1,7 @@
 const { pushEnabled, publicKey } = require('../config/push');
 const { saveSubscription, removeSubscription } = require('../utils/push');
-const path = require('path');
-const { UPLOAD_DIR, storedName } = require('../middleware/upload');
+const { storedName } = require('../middleware/upload');
+const storage = require('../utils/storage');
 const db = require('../config/db').promise();
 const { MAX_TEXT } = require('../utils/limits');
 const { isPhotoLink, readReplyTicket } = require('../utils/pushTickets');
@@ -35,14 +35,12 @@ async function unsubscribe(req, res) {
 }
 
 // GET /push/photo/:name?until=&sign= -> notification ma mokalnar no photo (token vagar, server ni sahi thi)
-function photo(req, res) {
+async function photo(req, res) {
   const name = storedName(`/uploads/${req.params.name}`);
   if (!name || !isPhotoLink(name, req.query.until, req.query.sign)) return res.status(403).json({ error: 'Link expired' });
   res.set('X-Content-Type-Options', 'nosniff');
   res.set('Cache-Control', 'private, max-age=86400');
-  res.sendFile(path.join(UPLOAD_DIR, name), (err) => {
-    if (err && !res.headersSent) res.status(404).json({ error: 'File not found' });
-  });
+  await storage.send(res, name);
 }
 
 // Notification ni chitthi barabar che? -> { userId, chat }, nahi to javab aapi ne null

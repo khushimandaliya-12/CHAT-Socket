@@ -1,7 +1,6 @@
-const fs = require('fs');
-const path = require('path');
 const db = require('../config/db').promise();
-const { UPLOAD_DIR, storedName } = require('../middleware/upload');
+const { storedName } = require('../middleware/upload');
+const storage = require('./storage');
 
 // Built-in animated emoji sticker: "noto:1f600" athva "noto:1f44d_1f3fb" (emoji na hex code)
 const NOTO_RE = /^noto:[0-9a-f]{2,6}(_[0-9a-f]{2,6}){0,7}$/;
@@ -42,7 +41,7 @@ async function checkMedia(media, me) {
     if (NOTO_RE.test(url)) return { kind: 'sticker', url, w, h };
     // Sticker: fakt mara j sticker mokli shakay
     const name = storedName(url);
-    if (!name || !fs.existsSync(path.join(UPLOAD_DIR, name))) return null;
+    if (!name || !(await storage.stat(name))) return null;
     const [rows] = await db.query('SELECT 1 FROM user_stickers WHERE user_id = ? AND file_url = ? LIMIT 1', [
       me,
       `/uploads/${name}`,
