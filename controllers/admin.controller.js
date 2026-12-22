@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const { serverError } = require('../utils/http');
 const db = require('../config/db').promise();
 const storage = require('../utils/storage');
+const { ANY_CASE } = require('../utils/searchSql');
 const { loadMessage } = require('../utils/messages');
 const { deleteForEveryone } = require('../utils/deleteMessage');
 const { hashPassword } = require('../utils/password');
@@ -75,7 +76,7 @@ async function listUsers(req, res) {
       `SELECT u.id, u.username, u.name, u.email, u.role, u.avatar_url, u.created_at, u.last_seen, u.banned_at,
               COALESCE(u.locked_until > NOW(), 0) AS locked,
               (SELECT COUNT(*) FROM messages m WHERE m.sender_id = u.id) AS message_count
-       FROM users u ${q ? 'WHERE u.name LIKE ? OR u.username LIKE ? OR u.email LIKE ?' : ''}
+       FROM users u ${q ? `WHERE u.name COLLATE ${ANY_CASE} LIKE ? OR u.username COLLATE ${ANY_CASE} LIKE ? OR u.email COLLATE ${ANY_CASE} LIKE ?` : ''}
        ORDER BY u.created_at DESC LIMIT 500`,
       q ? Array(3).fill(`%${q.replace(/[%_\\]/g, '\\$&')}%`) : []
     );

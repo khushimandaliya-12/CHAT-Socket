@@ -22,6 +22,7 @@ async function getMembership(groupId, userId) {
 // GET /groups  -> hu je group ma chhu e badha, dar group sathe:
 //   last_message (+ sender_name), unread_count, member_count,
 //   others_min_read = bija members ma sauthi ochhu "chhellu joyelu" message id (badha e joyu? -> blue tick)
+// "latest" alag table tarike: TiDB (live) JOIN ... ON ni andar SELECT nathi leto.
 async function listGroups(req, res) {
   try {
     const me = req.user.id;
@@ -41,11 +42,16 @@ async function listGroups(req, res) {
        JOIN chat_groups g ON g.id = gm.group_id
        LEFT JOIN chat_settings cs ON cs.user_id = gm.user_id AND cs.chat_type = 'group' AND cs.chat_id = g.id
        LEFT JOIN disappearing_timers dt ON dt.group_id = g.id
-       LEFT JOIN messages m ON m.id = (SELECT MAX(id) FROM messages WHERE group_id = g.id AND id NOT IN (SELECT message_id FROM message_hidden WHERE user_id = ?))
+       LEFT JOIN (
+         SELECT group_id, MAX(id) AS id FROM messages
+         WHERE group_id IN (SELECT group_id FROM group_members WHERE user_id = ?) AND id NOT IN (SELECT message_id FROM message_hidden WHERE user_id = ?)
+         GROUP BY group_id
+       ) latest ON latest.group_id = g.id
+       LEFT JOIN messages m ON m.id = latest.id
        LEFT JOIN users su ON su.id = m.sender_id
        WHERE gm.user_id = ?
        ORDER BY COALESCE(m.created_at, g.created_at) DESC`,
-      [me, me, me, me, me]
+      [me, me, me, me, me, me]
     );
 
     res.json(

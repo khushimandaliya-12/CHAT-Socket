@@ -1,5 +1,6 @@
 const db = require('../config/db').promise();
 const { isBlocked } = require('./messages');
+const { ANY_CASE } = require('./searchSql');
 
 // ======================================================================
 //  Contact + chat request. Contact hoy to j private message / call / group ma umeray.
@@ -86,7 +87,7 @@ async function searchPeople(me, query) {
      FROM users u
      LEFT JOIN contacts c ON c.user_low = LEAST(?, u.id) AND c.user_high = GREATEST(?, u.id)
      WHERE u.id <> ? AND u.banned_at IS NULL AND c.accepted_at IS NULL
-       AND (u.name LIKE ? OR u.name LIKE ? OR u.username LIKE ?)
+       AND (u.name COLLATE ${ANY_CASE} LIKE ? OR u.name COLLATE ${ANY_CASE} LIKE ? OR u.username COLLATE ${ANY_CASE} LIKE ?)
        AND NOT EXISTS (SELECT 1 FROM user_blocks WHERE blocker_id = u.id AND blocked_id = ?)
      ORDER BY u.name, u.id LIMIT ?`,
     [me, me, me, me, me, start, `% ${start}`, start, me, MAX_RESULTS]

@@ -54,6 +54,7 @@ const chatOf = (r) => ({
 //   unread_count  = ene mane mokalela, me haju na joyela message
 //   avatar_url, about = profile; blocked = me ene block karyo che?; muted / archived = mari chat setting
 // Jena sathe chhelli vaat thai e sauthi upar (WhatsApp jevu).
+// "latest" alag table tarike: TiDB (live) JOIN ... ON ni andar SELECT nathi leto.
 async function listUsers(req, res) {
   try {
     const me = req.user.id;
@@ -77,16 +78,18 @@ async function listUsers(req, res) {
        LEFT JOIN contacts c ON c.user_low = LEAST(?, u.id) AND c.user_high = GREATEST(?, u.id) AND c.accepted_at IS NOT NULL
        LEFT JOIN chat_settings cs ON cs.user_id = ? AND cs.chat_type = 'user' AND cs.chat_id = u.id
        LEFT JOIN disappearing_timers dt ON dt.user_low = LEAST(?, u.id) AND dt.user_high = GREATEST(?, u.id)
-       LEFT JOIN messages m ON m.id = (
-         SELECT id FROM messages
-         WHERE ((sender_id = ? AND receiver_id = u.id) OR (sender_id = u.id AND receiver_id = ?)) AND id NOT IN (SELECT message_id FROM message_hidden WHERE user_id = ?)
-         ORDER BY created_at DESC, id DESC LIMIT 1
-       )
+       LEFT JOIN (
+         SELECT id, other_id, ROW_NUMBER() OVER (PARTITION BY other_id ORDER BY created_at DESC, id DESC) AS position
+         FROM (SELECT id, created_at, IF(sender_id = ?, receiver_id, sender_id) AS other_id FROM messages
+               WHERE (sender_id = ? OR receiver_id = ?) AND receiver_id IS NOT NULL
+                 AND id NOT IN (SELECT message_id FROM message_hidden WHERE user_id = ?)) mine
+       ) latest ON latest.other_id = u.id AND latest.position = 1
+       LEFT JOIN messages m ON m.id = latest.id
        WHERE u.id <> ?
          AND (c.id IS NOT NULL OR u.id IN (SELECT mate.user_id FROM group_members mine
                                            JOIN group_members mate ON mate.group_id = mine.group_id WHERE mine.user_id = ?))
        ORDER BY m.created_at IS NULL, m.created_at DESC, u.name`,
-      Array(13).fill(me)
+      Array(14).fill(me)
     );
 
     res.json(
