@@ -101,7 +101,8 @@ async function chatPrefs(userId, { type, id }) {
   return { muted: Boolean(row?.muted), locked: Boolean(row?.locked) };
 }
 
-const LOCKED_NOTE = { title: '🔒 New message', body: 'Open your locked chats to read it', tag: 'locked_chats' };
+// Locked chat: kon / shu e popup ma nahi. chat fakt tap mate che (dekhatu nathi): app PIN puchhi ne e chat khole
+const lockedNote = (chat) => ({ title: '🔒 New message', body: 'Tap to open', tag: 'locked_chats', chat });
 
 function textOf(msg) {
   if (msg.view_once) return '📷 View once photo';
@@ -123,7 +124,7 @@ async function sendMessageNotes(msg) {
     if (muted) return;
     const person = await personOf(sender, msg.receiver_id);
     const note = { title: person.name, body: textOf(msg), tag: `chat_user_${msg.sender_id}`, chat, person, canReply: true };
-    await pushTo(msg.receiver_id, locked ? LOCKED_NOTE : note);
+    await pushTo(msg.receiver_id, locked ? lockedNote(chat) : note);
     return;
   }
   const chat = { type: 'group', id: msg.group_id };
@@ -146,7 +147,7 @@ async function sendMessageNotes(msg) {
       person,
       canReply: true,
     };
-    await pushTo(m.id, locked ? LOCKED_NOTE : note);
+    await pushTo(m.id, locked ? lockedNote(chat) : note);
   }
 }
 

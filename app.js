@@ -60,8 +60,8 @@ app.use(
 );
 
 app.use(cors({ origin: allowedOrigins })); // React ne API vaparva allow karo (koi pan URL, config/cors.js)
-// Log ma URL batave, pan "?token=..." chhupavi ne (token log ma na javu joie)
-logger.token('url', (req) => req.originalUrl.replace(/([?&]token=)[^&]+/, '$1***'));
+// Log ma URL batave, pan "?token=..." ane "?q=..." chhupavi ne (token, ke search ma lakhelo chat lock PIN log ma na javo joie)
+logger.token('url', (req) => req.originalUrl.replace(/([?&](?:token|q)=)[^&]+/g, '$1***'));
 app.use(logger('dev'));
 app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
