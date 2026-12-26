@@ -17,6 +17,9 @@ const LIMITS = {
   'call:invite': [5, 30], // 30 second ma 5 call
   'call:group-join': [15, 30],
   'call:signal': [400, 10], // ICE ghana nana sandesh hoy
+  'together:invite': [5, 30],
+  'together:draw': [400, 10], // line doraati hoy tyare second ma ~20 tukda
+  'together:pointer': [400, 10],
   default: [60, 10],
 };
 

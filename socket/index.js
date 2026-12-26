@@ -22,6 +22,7 @@ const { markSeen } = require('../utils/readState');
 const registerPollHandlers = require('./pollHandlers');
 const registerChecklistHandlers = require('./checklistHandlers');
 const registerEventHandlers = require('./eventHandlers');
+const registerTogetherHandlers = require('./togetherHandlers');
 
 // ---------- ONLINE TRACKING ----------
 // Online kon che e server na sacha socket "room" mathi ganiye (user_5 room ma ketla tab khula che).
@@ -267,6 +268,9 @@ function initSocket(server) {
     // 7) Voice / video call (signaling)
     registerCallHandlers({ io, socket, me, tabCount });
     registerGroupCallHandlers({ io, socket, me });
+
+    // 8) Saathe doro / saathe juo
+    registerTogetherHandlers({ io, socket, me, tabCount });
 
     // Jyare user tab bandh kare / refresh kare / logout kare / internet jaay
     socket.on('disconnect', (reason) => {

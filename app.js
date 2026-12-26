@@ -46,7 +46,8 @@ app.use(
     crossOriginResourcePolicy: { policy: 'cross-origin' },
     contentSecurityPolicy: {
       directives: {
-        'script-src': ["'self'"],
+        'script-src': ["'self'", 'https://www.youtube.com'], // Saathe juo: YouTube player API
+        'frame-src': ['https://www.youtube.com'],
         'style-src': ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
         'font-src': ["'self'", 'https://fonts.gstatic.com', 'data:'],
         'img-src': ["'self'", 'data:', 'blob:', 'https:'],
