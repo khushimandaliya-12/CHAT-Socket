@@ -1,11 +1,13 @@
 // ======================================================================
-//  "Saathe" (Together) session: be jan ek saathe dore ('draw') ke YouTube juve ('watch').
+//  "Saathe" (Together) session: be jan ek saathe dore ('draw'), YouTube juve ('watch') ke rame ('game').
 //  Badhu fakt server ni memory ma (DB nahi): session puru etle bhunsai jay.
 //
 //  Ahi fakt data ane tapas. Socket na event: socket/togetherHandlers.js
 //  Browser thi aavelu kashu sidhu nathi manatu, etle dar "clean..." function khotu hoy to null aape.
 // ======================================================================
-const KINDS = ['draw', 'watch'];
+const { createGame, gameView } = require('./games');
+
+const KINDS = ['draw', 'watch', 'game'];
 const BOARD_SIZE = 1000; // board = 1000 x 1000 (frontend: utils/board.js). Phone / laptop banne ma sarkhu
 const MAX_BATCH = 400; // ek sandesh ma vadhu ma vadhu ketla ank (x, y, x, y ...)
 const MAX_BOARD = 200000; // aakha board ma ketla ank (server ni memory na bharai jay)
@@ -89,10 +91,17 @@ function createSession(kind, host, guest) {
     timers: new Map(), // { userId: "pachho aave eni raah" }, 'invite' = javab ni raah
     board: createBoard(),
     video: createVideo(),
+    game: createGame([host.id, guest.id]),
   };
 }
 
 const otherOf = (session, userId) => (session.host.id === userId ? session.guest : session.host);
+
+const CONTENT = {
+  draw: ({ board }) => ({ board: { epoch: board.epoch, strokes: [...board.strokes.values()] } }),
+  watch: ({ video }) => ({ video: videoNow(video) }),
+  game: ({ game }, me) => ({ game: gameView(game, me) }),
+};
 
 // Session nu haal nu puru chitra (jodaav tyare ke refresh pachhi)
 function snapshot(session, me) {
@@ -103,9 +112,7 @@ function snapshot(session, me) {
     peer,
     joined: session.joined,
     peerAway: session.joined && !session.sockets.has(peer.id),
-    ...(session.kind === 'draw'
-      ? { board: { epoch: session.board.epoch, strokes: [...session.board.strokes.values()] } }
-      : { video: videoNow(session.video) }),
+    ...CONTENT[session.kind](session, me),
   };
 }
 

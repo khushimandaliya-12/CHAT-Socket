@@ -1,7 +1,7 @@
 const { MAX_TEXT } = require('../utils/limits');
 const db = require('../config/db').promise();
 const { loadMessage, canAccess, roomsOf } = require('../utils/messages');
-const { chatRefusal } = require('../utils/contacts');
+const { chatRefusal, showChat } = require('../utils/contacts');
 const { notifyMessage, notifyReaction } = require('../utils/push');
 const { getLinkPreview, firstUrl } = require('../utils/linkPreview');
 const { EXPIRES_SQL, getTimer } = require('../utils/disappearing');
@@ -233,6 +233,7 @@ function registerMessageActions({ io, socket, me, tabCount }) {
             timer,
           ]
         );
+        if (!isGroup) await showChat(me, id);
         const copy = await loadMessage(result.insertId);
         io.to(roomsOf(copy)).emit('receive_message', copy);
         notifyMessage(copy);

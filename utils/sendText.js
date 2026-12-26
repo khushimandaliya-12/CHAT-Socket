@@ -1,6 +1,6 @@
 const db = require('../config/db').promise();
 const { loadMessage, roomsOf } = require('./messages');
-const { chatRefusal } = require('./contacts');
+const { chatRefusal, showChat } = require('./contacts');
 const { EXPIRES_SQL, getTimer } = require('./disappearing');
 const { notifyMessage } = require('./push');
 const { attachLinkPreview } = require('../socket/messageActions');
@@ -28,6 +28,7 @@ async function sendText(io, { senderId, chat, text }) {
      VALUES (?, ?, ?, ?, ?, ${EXPIRES_SQL})`,
     [senderId, isGroup ? null : chat.id, isGroup ? chat.id : null, text, deliveredAt, timer, timer]
   );
+  if (!isGroup) await showChat(senderId, chat.id);
   const msg = await loadMessage(result.insertId);
   io.to(roomsOf(msg)).emit('receive_message', msg);
   notifyMessage(msg);

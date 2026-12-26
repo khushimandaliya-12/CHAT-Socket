@@ -1,4 +1,5 @@
 const { chatRefusal } = require('../utils/contacts');
+const { isGame, startRound, playMove, gameView } = require('../utils/games');
 const {
   KINDS,
   cleanPoint,
@@ -15,10 +16,10 @@ const {
 } = require('../utils/together');
 
 // ======================================================================
-//  "Saathe doro" / "Saathe juo" (1-to-1). Niyam ane data: utils/together.js
+//  "Saathe doro" / "Saathe juo" / "Saathe ramo" (1-to-1). Niyam ane data: utils/together.js, utils/games.js
 //
 //  invite -> samne vala ne aamantran -> join -> banne na tab ek j room "together_<id>" ma.
-//  Pachhi je kai thay (line, aangli, play / pause) e server thi pasar thai ne e room ma jay.
+//  Pachhi je kai thay (line, aangli, play / pause, chaal) e server thi pasar thai ne e room ma jay.
 //  Ek user ek samaye ek j session ma.
 // ======================================================================
 const INVITE_LIMIT_MS = 60000; // aatla samay ma javab na aave to aamantran puru
@@ -76,7 +77,7 @@ function registerTogetherHandlers({ io, socket, me, tabCount }) {
   const waiting = sessionOf(me);
   if (waiting && !waiting.joined && waiting.guest.id === me) sendInvite(waiting, socket);
 
-  // ---------- Aamantran: { to, kind: 'draw' | 'watch' } -> { session } ----------
+  // ---------- Aamantran: { to, kind: 'draw' | 'watch' | 'game' } -> { session } ----------
   on('together:invite', async ({ to, kind }, reply) => {
     try {
       const toId = Number(to);
@@ -198,6 +199,27 @@ function registerTogetherHandlers({ io, socket, me, tabCount }) {
   on('together:sync', (_, reply) => {
     const session = active('watch');
     if (session) answer(reply, videoNow(session.video));
+  });
+
+  // ---------- 🎮 Saathe ramo ----------
+  // Darek ne potani najar nu chitra: samne vala no chhupo hath pehla thi na jay
+  const shareGame = (session) =>
+    session.sockets.forEach((socketId, userId) =>
+      io.to(socketId).emit('together:game', { id: session.id, game: gameView(session.game, userId) }),
+    );
+
+  // Ramat pasand kari ke navo dav: { type, round }. round = mane dekhato dav (banne ek saathe dabave to ek j vaar)
+  on('together:game-start', ({ type, round }) => {
+    const session = active('game');
+    if (!session || !isGame(type) || round !== session.game.round) return;
+    if (startRound(session.game, type)) shareGame(session);
+  });
+
+  // Chaal: { round, move }
+  on('together:game-move', ({ round, move }) => {
+    const session = active('game');
+    if (!session?.joined || round !== session.game.round) return;
+    if (playMove(session.game, me, move)) shareGame(session);
   });
 
   // ---------- Tab bandh / refresh / net gayu ----------

@@ -53,6 +53,14 @@ async function removeRequest(a, b) {
   return result.affectedRows > 0;
 }
 
+// Navo message gayo: banne ma thi jene chat list mathi kadhi hoy (chat_settings.hidden) ene pachhi dekhay
+const showChat = (a, b) =>
+  db.query(
+    `UPDATE chat_settings SET hidden = 0
+     WHERE chat_type = 'user' AND ((user_id = ? AND chat_id = ?) OR (user_id = ? AND chat_id = ?)) AND hidden = 1`,
+    [a, b, b, a]
+  );
+
 // Mari baki request: { received: [...], sent: [...] }. Me block karela ni request na dekhay.
 async function listRequests(me) {
   const [rows] = await db.query(
@@ -95,4 +103,4 @@ async function searchPeople(me, query) {
   return rows;
 }
 
-module.exports = { chatRefusal, allContacts, connect, removeRequest, listRequests, hasBlocked, searchPeople };
+module.exports = { chatRefusal, showChat, allContacts, connect, removeRequest, listRequests, hasBlocked, searchPeople };

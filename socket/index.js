@@ -11,7 +11,7 @@ const registerGroupCallHandlers = require('./groupCallHandlers');
 const { socketRateLimit } = require('./rateLimit');
 const { MAX_TEXT } = require('../utils/limits');
 const { loadMessage } = require('../utils/messages');
-const { chatRefusal } = require('../utils/contacts');
+const { chatRefusal, showChat } = require('../utils/contacts');
 const { checkMedia } = require('../utils/media');
 const { EXPIRES_SQL, getTimer, startExpirySweeper } = require('../utils/disappearing');
 const { startScheduler } = require('../utils/scheduler');
@@ -217,6 +217,7 @@ function initSocket(server) {
             timer,
           ]
         );
+        await showChat(me, receiverId);
         const msg = await loadMessage(result.insertId); // reply/reactions sathe, badhe ek sarkho aakar
 
         // pachhi FAKT sender ane receiver na room ma mokalo (badha ne nahi!)

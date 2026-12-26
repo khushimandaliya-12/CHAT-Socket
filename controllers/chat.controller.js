@@ -29,9 +29,10 @@ async function resolveChat(req, res) {
   return { me, type, id };
 }
 
-// PUT /chats/:type/:id/settings { muted?, archived?, locked?, message_sound?, voice_sound?, video_sound?, nickname? } -> mari chat setting badlo
+// PUT /chats/:type/:id/settings { muted?, archived?, locked?, message_sound?, voice_sound?, video_sound?, nickname?, hidden? } -> mari chat setting badlo
 //   locked = chat lock (PIN pachhal). Lock karva pehla PIN banavelo joie.
 //   nickname = contact nu me rakhelu naam (fakt private chat, fakt mane dekhay). Khali = asal naam.
+//   hidden = private chat list mathi kadhi. Contact rahe; search thi khole ke navo message thay to pachhi aave (message: utils/contacts.js showChat).
 async function updateSettings(req, res) {
   try {
     const chat = await resolveChat(req, res);
@@ -39,12 +40,14 @@ async function updateSettings(req, res) {
     const { me, type, id } = chat;
 
     const [[current]] = await db.query(
-      'SELECT muted, archived, locked, message_sound, voice_sound, video_sound, nickname FROM chat_settings WHERE user_id = ? AND chat_type = ? AND chat_id = ?',
+      'SELECT muted, archived, locked, message_sound, voice_sound, video_sound, nickname, hidden FROM chat_settings WHERE user_id = ? AND chat_type = ? AND chat_id = ?',
       [me, type, id]
     );
     const muted = typeof req.body?.muted === 'boolean' ? req.body.muted : Boolean(current?.muted);
     const archived = typeof req.body?.archived === 'boolean' ? req.body.archived : Boolean(current?.archived);
     const locked = typeof req.body?.locked === 'boolean' ? req.body.locked : Boolean(current?.locked);
+    const hidden = typeof req.body?.hidden === 'boolean' ? req.body.hidden : Boolean(current?.hidden);
+    if (hidden && type !== 'user') return res.status(400).json({ error: 'Only private chats can be deleted from the list' });
     if (locked && !current?.locked && !(await pinHashOf(me))) {
       return res.status(400).json({ error: 'Set a chat lock PIN first' });
     }
@@ -57,7 +60,7 @@ async function updateSettings(req, res) {
       nickname = cleanText(req.body.nickname) || null;
       if (nickname?.length > 100) return res.status(400).json({ error: 'Name must be 100 characters or less' });
     }
-    const settings = { muted, archived, locked, nickname, ...pickSounds(current), ...changes };
+    const settings = { muted, archived, locked, hidden, nickname, ...pickSounds(current), ...changes };
 
     const columns = Object.keys(settings);
     await db.query(
@@ -65,7 +68,9 @@ async function updateSettings(req, res) {
        ON DUPLICATE KEY UPDATE ${columns.map((c) => `${c} = VALUES(${c})`).join(', ')}`,
       [[me, type, id, ...Object.values(settings)]]
     );
-    if (nickname !== (current?.nickname ?? null)) req.app.get('io').to(`user_${me}`).emit('users_changed'); // mara bija phone ma pan navu naam
+    if (nickname !== (current?.nickname ?? null) || hidden !== Boolean(current?.hidden)) {
+      req.app.get('io').to(`user_${me}`).emit('users_changed'); // mara bija phone ma pan navu naam / list
+    }
     res.json(settings);
   } catch (err) {
     serverError(res, err);

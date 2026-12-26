@@ -28,6 +28,7 @@ const chatOf = (r) => ({
   muted: Boolean(r.muted),
   archived: Boolean(r.archived),
   locked: Boolean(r.locked),
+  hidden: Boolean(r.hidden), // me list mathi kadhi: fakt search ma dekhay
   ...pickSounds(r), // aa chat nu alag sound (null = default)
   disappear_seconds: Number(r.disappear_seconds) || 0,
   unread_count: Number(r.unread_count) || 0,
@@ -66,7 +67,7 @@ async function listUsers(req, res) {
               DATE_FORMAT(u.birthday, '%m-%d') AS birthday_day,
               (MONTH(u.birthday) = MONTH(CURDATE()) AND DAY(u.birthday) = DAY(CURDATE())) AS birthday_today,
               EXISTS(SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = u.id) AS blocked,
-              c.id IS NOT NULL AS contact, COALESCE(cs.muted, 0) AS muted, COALESCE(cs.archived, 0) AS archived, COALESCE(cs.locked, 0) AS locked, cs.message_sound, cs.voice_sound, cs.video_sound, cs.nickname,
+              c.id IS NOT NULL AS contact, COALESCE(cs.muted, 0) AS muted, COALESCE(cs.archived, 0) AS archived, COALESCE(cs.locked, 0) AS locked, COALESCE(cs.hidden, 0) AS hidden, cs.message_sound, cs.voice_sound, cs.video_sound, cs.nickname,
               COALESCE(dt.seconds, 0) AS disappear_seconds,
               m.id AS m_id, m.sender_id AS m_sender_id, m.text AS m_text,
               m.file_name AS m_file_name, m.file_type AS m_file_type, m.media_kind AS m_media_kind,
