@@ -5,6 +5,7 @@ const { TIMER_OPTIONS, setTimer } = require('../utils/disappearing');
 const { MAX_PENDING, MAX_AHEAD_DAYS } = require('../utils/scheduler');
 const { MAX_TEXT } = require('../utils/limits');
 const { cleanText } = require('../utils/username');
+const { chatFilter, loadMessages, searchMessages } = require('../utils/messages');
 const { readSounds, pickSounds } = require('../utils/sounds');
 const { pinHashOf } = require('./chatLock.controller');
 
@@ -77,6 +78,35 @@ async function updateSettings(req, res) {
   }
 }
 
+// ---------- Aakhi chat mathi (browser pase fakt chhella thoda message hoy che) ----------
+const PINNED = { sql: 'm.pinned_at IS NOT NULL AND m.deleted_at IS NULL' };
+const WITH_FILE = { sql: 'm.file_url IS NOT NULL AND m.view_once = 0 AND m.deleted_at IS NULL' };
+
+// GET /chats/:type/:id/pinned ane /media -> e message, juna thi nava
+const listOnly = (filter) => async (req, res) => {
+  try {
+    const chat = await resolveChat(req, res);
+    if (!chat) return;
+    res.json(await loadMessages(chat, chat.me, { filter }));
+  } catch (err) {
+    serverError(res, err);
+  }
+};
+const listPinned = listOnly(PINNED);
+const listMedia = listOnly(WITH_FILE);
+
+// GET /chats/:type/:id/search?q= -> jema aa lakhan hoy e message na id, juna thi nava
+async function searchChat(req, res) {
+  try {
+    const chat = await resolveChat(req, res);
+    if (!chat) return;
+    const text = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 100) : '';
+    res.json(text ? await searchMessages(chat, chat.me, text) : []);
+  } catch (err) {
+    serverError(res, err);
+  }
+}
+
 // DELETE /chats/:type/:id/messages -> "Clear chat": aa chat na badha message FAKT MARA mate chhupavo.
 // Samne vala / bija members pase message rahe. ("Mara mate delete" jevu j, message_hidden ma.)
 async function clearChat(req, res) {
@@ -85,13 +115,10 @@ async function clearChat(req, res) {
     if (!chat) return;
     const { me, type, id } = chat;
 
-    const [where, params] =
-      type === 'group'
-        ? ['group_id = ?', [id]]
-        : ['(sender_id = ? AND receiver_id = ?) OR (sender_id = ? AND receiver_id = ?)', [me, id, id, me]];
+    const { sql, params } = chatFilter({ type, id }, me);
     const [result] = await db.query(
       `INSERT IGNORE INTO message_hidden (message_id, user_id)
-       SELECT id, ? FROM messages WHERE ${where}`,
+       SELECT m.id, ? FROM messages m WHERE ${sql}`,
       [me, ...params]
     );
 
@@ -218,4 +245,14 @@ async function cancelScheduled(req, res) {
   }
 }
 
-module.exports = { updateSettings, clearChat, setDisappearing, listScheduled, createScheduled, cancelScheduled };
+module.exports = {
+  updateSettings,
+  listPinned,
+  listMedia,
+  searchChat,
+  clearChat,
+  setDisappearing,
+  listScheduled,
+  createScheduled,
+  cancelScheduled,
+};

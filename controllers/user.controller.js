@@ -2,6 +2,7 @@ const { serverError } = require('../utils/http');
 const { readSounds, pickSounds } = require('../utils/sounds');
 const db = require('../config/db').promise(); // .promise() thi async/await vapri shakay
 const { loadMessages } = require('../utils/messages');
+const { historyRange } = require('../utils/historyRange');
 const { ACTIVE_STATUS_SQL } = require('../utils/status');
 const { removeRequest } = require('../utils/contacts');
 
@@ -104,20 +105,15 @@ async function listUsers(req, res) {
   }
 }
 
-// GET /users/messages/:other  -> mara ane :other vacche na juna message (chat history)
+// GET /users/messages/:other?limit=&before=&from=  -> mara ane :other vacche na message (utils/historyRange.js)
 // "Hu kon chhu" URL thi nahi, TOKEN thi (req.user.id). Etle koi bija ni chat vanchi na shake.
 async function getMessages(req, res) {
   try {
     const me = req.user.id;
-    const other = req.params.other;
-    // ? = placeholder. Kyarey value string ma direct na jodo (SQL injection thi bachva)
+    const other = Number(req.params.other);
+    if (!Number.isInteger(other)) return res.status(400).json({ error: 'Invalid user' });
     // reply, reactions, edit/delete ni vigat sathe; "mara mate delete" vala nahi
-    const rows = await loadMessages(
-      '(m.sender_id = ? AND m.receiver_id = ?) OR (m.sender_id = ? AND m.receiver_id = ?)',
-      [me, other, other, me],
-      me
-    );
-    res.json(rows);
+    res.json(await loadMessages({ type: 'user', id: other }, me, historyRange(req.query)));
   } catch (err) {
     serverError(res, err);
   }

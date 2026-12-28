@@ -3,6 +3,7 @@ const { pickSounds } = require('../utils/sounds');
 const storage = require('../utils/storage');
 const db = require('../config/db').promise();
 const { loadMessages } = require('../utils/messages');
+const { historyRange } = require('../utils/historyRange');
 const { allContacts } = require('../utils/contacts');
 
 const CONTACTS_ONLY = 'You can only add your contacts. Send them a chat request first';
@@ -127,14 +128,14 @@ async function createGroup(req, res) {
   }
 }
 
-// GET /groups/:id/messages  -> group na message (+ sender_name) ane members (+ kone kyan sudhi joyu)
+// GET /groups/:id/messages?limit=&before=&from=  -> group na message (+ sender_name) ane members (+ kone kyan sudhi joyu)
 async function getGroupMessages(req, res) {
   try {
     const me = req.user.id;
     const groupId = Number(req.params.id);
     if (!(await getMembership(groupId, me))) return res.status(403).json({ error: 'You are not in this group' });
 
-    const messages = await loadMessages('m.group_id = ?', [groupId], me);
+    const messages = await loadMessages({ type: 'group', id: groupId }, me, historyRange(req.query));
     const [members] = await db.query(
       `SELECT u.id, u.username, u.name, u.avatar_url, gm.role, gm.last_read_message_id
        FROM group_members gm JOIN users u ON u.id = gm.user_id

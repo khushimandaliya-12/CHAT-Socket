@@ -136,7 +136,6 @@ function initSocket(server) {
     // 1) Ene potana ROOM "user_5" ma mukko. Room = ek group.
     //    Ek j user na 2 tab khula hoy to banne aa room ma aavi jaay.
     socket.join(`user_${me}`);
-    io.emit('users_changed'); // badha ne kaho: user list fari lavo (navo user aavyo hoy shake)
 
     // Online: refresh pachhi pacho aavyo hoy to "offline" ni raah radd karo.
     // Pehlo tab hoy to badha ne kaho ke e online thayo.

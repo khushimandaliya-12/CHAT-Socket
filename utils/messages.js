@@ -2,6 +2,7 @@ const db = require('../config/db').promise();
 const { pollsFor } = require('./polls');
 const { checklistsFor } = require('./checklists');
 const { eventsFor } = require('./events');
+const { ANY_CASE } = require('./searchSql');
 
 // Message ne browser ma mokalva layak banavo. Badhe (history, navo message, edit...) aa j vaparvanu,
 // jethi dar jagya e message no "aakar" ek sarkho rahe:
@@ -124,18 +125,73 @@ async function extrasFor(ids) {
   });
 }
 
-// where = "m.group_id = ?" jevu, me = je user mate (eno "mara mate delete" vala na aave)
-async function loadMessages(where, params, me) {
+// Aa chat na message oolakhva ni sharat (messages nu tunku naam "m"). chat = { type: 'user' | 'group', id }
+const chatFilter = ({ type, id }, me) =>
+  type === 'group'
+    ? { sql: 'm.group_id = ?', params: [id] }
+    : {
+        sql: '((m.sender_id = ? AND m.receiver_id = ?) OR (m.sender_id = ? AND m.receiver_id = ?))',
+        params: [me, id, id, me],
+      };
+
+// Chat no kayo bhaag joie: URL na ?limit=&before=&from= mathi (utils/historyRange.js).
+//   before = aa message thi JUNA j, from = aa message ane ena pachhi na
+// Kram samay thi (id thi nahi): TiDB ma nava message nu id kyarek nanu pan hoy.
+const CURSOR_AT = '(SELECT created_at FROM messages WHERE id = ?)';
+const BEFORE_SQL = `(m.created_at < ${CURSOR_AT} OR (m.created_at = ${CURSOR_AT} AND m.id < ?))`;
+const FROM_SQL = `(m.created_at > ${CURSOR_AT} OR (m.created_at = ${CURSOR_AT} AND m.id >= ?))`;
+
+// Pasand karela message na id. filter = vadharani sharat { sql, params }. limit hoy to sauthi NAVA aatla.
+// "Mara mate delete" vala ane samay puro thayela (sweeper kadhe te pehla pan) na aave.
+function pickSql(chat, me, { limit, before, from, filter } = {}) {
+  const inChat = chatFilter(chat, me);
+  const where = [
+    inChat.sql,
+    'm.id NOT IN (SELECT message_id FROM message_hidden WHERE user_id = ?)',
+    '(m.expires_at IS NULL OR m.expires_at > NOW())',
+  ];
+  const params = [...inChat.params, me];
+  const add = (sql, values) => {
+    where.push(sql);
+    params.push(...values);
+  };
+  if (before) add(BEFORE_SQL, [before, before, before]);
+  if (from) add(FROM_SQL, [from, from, from]);
+  if (filter) add(filter.sql, filter.params || []);
+  if (limit) params.push(limit);
+  return {
+    sql: `SELECT m.id FROM messages m WHERE ${where.join(' AND ')}${
+      limit ? ' ORDER BY m.created_at DESC, m.id DESC LIMIT ?' : ''
+    }`,
+    params,
+  };
+}
+
+// Chat na message, juna thi nava. me = je user mate. range = pickSql na option (kai na hoy to aakhi chat)
+async function loadMessages(chat, me, range) {
+  const page = pickSql(chat, me, range);
   const [rows] = await db.query(
     `${selectSql(true)}
-     WHERE (${where})
-       AND m.id NOT IN (SELECT message_id FROM message_hidden WHERE user_id = ?)
-       AND (m.expires_at IS NULL OR m.expires_at > NOW()) -- samay puro: sweeper kadhe te pehla pan na batavo
+     JOIN (${page.sql}) page ON page.id = m.id
      ORDER BY m.created_at, m.id`,
-    [me, me, ...params, me]
+    [me, me, ...page.params]
   );
   const extras = await extrasFor(rows.map((r) => r.id));
   return rows.map((r) => shape(r, extras(r.id)));
+}
+
+// Aa chat ma lakhan shodho -> message na id, juna thi nava (sauthi nava MAX_SEARCH_RESULTS)
+const MAX_SEARCH_RESULTS = 200;
+async function searchMessages(chat, me, text) {
+  const page = pickSql(chat, me, {
+    limit: MAX_SEARCH_RESULTS,
+    filter: {
+      sql: `m.deleted_at IS NULL AND m.text COLLATE ${ANY_CASE} LIKE ?`,
+      params: [`%${text.replace(/[%_\\]/g, '\\$&')}%`],
+    },
+  });
+  const [rows] = await db.query(page.sql, page.params);
+  return rows.map((r) => r.id).reverse();
 }
 
 // Ek message (badha mate same, etle hidden check nathi)
@@ -175,4 +231,4 @@ async function isBlocked(userA, userB) {
   return rows.length > 0;
 }
 
-module.exports = { loadMessages, loadMessage, canAccess, roomsOf, isBlocked };
+module.exports = { chatFilter, loadMessages, searchMessages, loadMessage, canAccess, roomsOf, isBlocked };
