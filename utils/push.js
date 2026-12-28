@@ -82,7 +82,7 @@ async function pushTo(userId, { canReply, ...note }, { ttl = 24 * 60 * 60 } = {}
   const devices = await devicesOf(userId);
   if (!devices.length) return;
   const reply = canReply ? replyTicket({ userId, version: devices[0].token_version, chat: note.chat }) : undefined;
-  const payload = JSON.stringify({ ...note, reply, body: String(note.body || '').slice(0, MAX_BODY) });
+  const payload = JSON.stringify({ ...note, account: userId, reply, body: String(note.body || '').slice(0, MAX_BODY) });
   for (const d of devices) {
     webpush
       .sendNotification({ endpoint: d.endpoint, keys: { p256dh: d.p256dh, auth: d.auth } }, payload, { TTL: ttl, urgency: 'high' })

@@ -16,7 +16,7 @@ const {
 } = require('../utils/together');
 
 // ======================================================================
-//  "Saathe doro" / "Saathe juo" / "Saathe ramo" (1-to-1). Niyam ane data: utils/together.js, utils/games.js
+//  "Saathe doro" / "Saathe juo" / "Saathe ramo" (1-to-1). Niyam ane data: utils/together.js, utils/games/
 //
 //  invite -> samne vala ne aamantran -> join -> banne na tab ek j room "together_<id>" ma.
 //  Pachhi je kai thay (line, aangli, play / pause, chaal) e server thi pasar thai ne e room ma jay.
