@@ -23,4 +23,9 @@ function leader(points, [a, b]) {
 
 const isIndex = (n, length) => Number.isInteger(n) && n >= 0 && n < length;
 
-module.exports = { rollDice, shuffle, countBy, leader, isIndex };
+// Browser thi aavelo aankdo barabar che? (NaN / Infinity / akshar nahi)
+const isBetween = (n, min, max) => typeof n === 'number' && n >= min && n <= max;
+
+const randomBetween = (min, max) => min + (randomInt(10001) / 10000) * (max - min);
+
+module.exports = { rollDice, shuffle, countBy, leader, isIndex, isBetween, randomBetween };

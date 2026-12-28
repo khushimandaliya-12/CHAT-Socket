@@ -1,12 +1,8 @@
 const { chatRefusal } = require('../utils/contacts');
-const { isGame, startRound, playMove, gameView } = require('../utils/games');
+const { isGame, startRound, playMove, gameView, drawableBoard } = require('../utils/games');
+const { cleanPoint, cleanStroke, addStroke, removeStroke, clearBoard } = require('../utils/board');
 const {
   KINDS,
-  cleanPoint,
-  cleanStroke,
-  addStroke,
-  removeStroke,
-  clearBoard,
   createVideo,
   cleanVideoId,
   cleanPlayback,
@@ -144,34 +140,43 @@ function registerTogetherHandlers({ io, socket, me, tabCount }) {
     finish(io, session, session.guest.id === me && !session.joined ? 'declined' : 'left', me);
   });
 
-  // ---------- ✏️ Saathe doro ----------
+  // ---------- ✏️ Saathe doro, ane "Draw and guess" ramat ----------
+  // Hu atyare je board par dori shaku: { room, board } (ramat ma fakt dornar)
+  const myBoard = () => {
+    const drawing = active('draw');
+    if (drawing) return { room: roomOf(drawing), board: drawing.board };
+    const playing = active('game');
+    const board = playing && drawableBoard(playing.game, me);
+    return board ? { room: roomOf(playing), board } : null;
+  };
+
   // Line no tukdo: { epoch, id, color, size, points: [x, y, x, y ...] }
   on('together:draw', (data) => {
-    const session = active('draw');
-    const part = session && cleanStroke(data, me);
-    if (!part || data.epoch !== session.board.epoch) return; // board saaf thaya pehla ni juni line
-    const result = addStroke(session.board, part);
-    if (result === 'ok') socket.to(roomOf(session)).emit('together:draw', { ...part, epoch: data.epoch });
+    const open = myBoard();
+    const part = open && cleanStroke(data, me);
+    if (!part || data.epoch !== open.board.epoch) return; // board saaf thaya pehla ni juni line
+    const result = addStroke(open.board, part);
+    if (result === 'ok') socket.to(open.room).emit('together:draw', { ...part, epoch: data.epoch });
     if (result === 'full') socket.emit('together:board-full');
   });
 
   // Aangli / mouse kya che: { x, y }, athva khali = board parthi hati gayu
   on('together:pointer', (point) => {
-    const session = active('draw');
-    if (session) socket.to(roomOf(session)).emit('together:pointer', cleanPoint(point));
+    const open = myBoard();
+    if (open) socket.to(open.room).emit('together:pointer', cleanPoint(point));
   });
 
   on('together:undo', ({ id }) => {
-    const session = active('draw');
-    if (session && removeStroke(session.board, id, me)) socket.to(roomOf(session)).emit('together:undo', { id });
+    const open = myBoard();
+    if (open && removeStroke(open.board, id, me)) socket.to(open.room).emit('together:undo', { id });
   });
 
   // Banne ne (mane pan) server thi j khabar pade, etle banne board ek sarkha rahe
   on('together:clear', () => {
-    const session = active('draw');
-    if (!session) return;
-    clearBoard(session.board);
-    io.to(roomOf(session)).emit('together:cleared', { epoch: session.board.epoch, by: me });
+    const open = myBoard();
+    if (!open) return;
+    clearBoard(open.board);
+    io.to(open.room).emit('together:cleared', { epoch: open.board.epoch, by: me });
   });
 
   // ---------- 📺 Saathe juo ----------

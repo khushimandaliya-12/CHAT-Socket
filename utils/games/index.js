@@ -6,6 +6,8 @@
 //    play(data, { by, other, players, move })   -> null (niyam bahar), { turn } ke { winner: userId | 'draw' }
 //    view(data, { me, over })                   -> browser ne mokalva jevu (chhupu hoy e ahi j kadhi nakhvu)
 //    together: true                             -> vaara nathi, banne ek saathe rame
+//    boardFor / boardView                       -> drawing board vali ramat (sketch.js)
+//  view ma "shot" { id, ... } hoy to browser pehla eni animation batave, pachhi parinaam.
 //
 //  Navi ramat: ahi file banavi RULES ma umero, pachhi frontend utils/games.js ane components/Together/GameTogether.js
 //  Socket na event: socket/togetherHandlers.js
@@ -23,6 +25,15 @@ const RULES = {
   snakes: require('./snakes'),
   ludo: require('./ludo'),
   word: require('./word'),
+  carrom: require('./carrom'),
+  pool: require('./pool'),
+  penalty: require('./penalty'),
+  archery: require('./archery'),
+  bowling: require('./bowling'),
+  tanks: require('./tanks'),
+  chess: require('./chess'),
+  cards: require('./cards'),
+  sketch: require('./sketch'),
 };
 
 const isGame = (type) => typeof type === 'string' && Object.hasOwn(RULES, type);
@@ -67,4 +78,10 @@ function gameView({ data, ...common }, me) {
   return { ...common, ...RULES[common.type].view(data, { me, over: Boolean(common.winner) }) };
 }
 
-module.exports = { isGame, createGame, startRound, playMove, gameView };
+// Aa user atyare je drawing board par dori shake (nahi to null)
+const drawableBoard = (game, me) => (game.type && !game.winner && RULES[game.type].boardFor?.(game.data, me)) || null;
+
+// Refresh pachhi board fari batavva (drawing vali ramat na hoy to null)
+const gameBoard = (game) => (game.type && RULES[game.type].boardView?.(game.data)) || null;
+
+module.exports = { isGame, createGame, startRound, playMove, gameView, drawableBoard, gameBoard };
